@@ -16,6 +16,8 @@ export function installScripts(resources: string, binDir: string) {
     copyFileSync(join(resources, f), join(binDir, f))
     chmodSync(join(binDir, f), 0o755)
   }
+  mkdirSync(join(binDir, 'zsh'), { recursive: true, mode: 0o700 })
+  for (const f of ['.zshenv', '.zprofile', '.zshrc', '.zlogin']) copyFileSync(join(resources, 'zsh', f), join(binDir, 'zsh', f))
 }
 
 const entry = (binDir: string) => ({ hooks: [{ type: 'command', command: shq(join(binDir, 'am-hook.sh')), timeout: 3 }] })

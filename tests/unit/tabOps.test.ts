@@ -9,7 +9,7 @@ function state(...ids: string[]): State {
   s.spaces = [{ id: 's1', name: null, path: '/x/repo', color: 'slate', parentSpaceId: null, worktreeBranch: null },
     { id: 's2', name: 'Two', path: '/y', color: 'slate', parentSpaceId: null, worktreeBranch: null }]
   s.tabs = ids.map((i) => tab(i))
-  for (const i of ids) s.terminals['t' + i] = { id: 't' + i, cwd: '/x/repo', kind: 'shell', launch: {}, name: null, sessionId: null, pinned: false }
+  for (const i of ids) s.terminals['t' + i] = { id: 't' + i, cwd: '/x/repo', kind: 'shell', launch: {}, name: null, sessionId: null, past: [], pinned: false }
   return s
 }
 const order = (s: State) => s.tabs.map((t) => t.id).join('')
@@ -72,7 +72,7 @@ describe('pins and groups', () => {
 describe('labels', () => {
   it('merges without duplicates and deletes everywhere', () => {
     const s = state('a', 'b')
-    for (const id of ['x', 'y']) applyOp(s, { op: 'label.save', label: { id, name: id, color: 'red' } })
+    for (const id of ['x', 'y']) applyOp(s, { op: 'label.save', label: { id, name: id, color: 'red', icon: null, group: 'General' } })
     applyOp(s, { op: 'tab.label', ids: ['a', 'b'], labelId: 'x', on: true })
     applyOp(s, { op: 'tab.label', ids: ['a'], labelId: 'y', on: true })
     applyOp(s, { op: 'label.merge', from: 'x', into: 'y' })

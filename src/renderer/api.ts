@@ -7,7 +7,7 @@ declare global {
       boot(): Promise<any>; viewing(id: string | null): Promise<void>; pickFolder(): Promise<string | null>
       openUrl(u: string): Promise<void>; openFile(p: string, cwd: string): Promise<boolean>; reveal(p: string): Promise<void>
       pasteImage(b: Uint8Array, t: string): Promise<string | null>; sounds(): Promise<string[]>; playSound(n: string): Promise<void>
-      testNotification(): Promise<void>; update(): Promise<UpdateInfo>; updateCheck(): Promise<void>; updateAuto(v: boolean): Promise<void>; updateInstall(): Promise<UpdateInfo>; serviceRestart(): Promise<void>; cliPath(): Promise<string>; stopAll(): Promise<void>
+      testNotification(): Promise<void>; update(): Promise<UpdateInfo>; updateCheck(): Promise<void>; updateAuto(v: boolean): Promise<void>; updateInstall(): Promise<UpdateInfo>; serviceRestart(): Promise<void>; saveDialog(n: string): Promise<string | null>; openDialog(): Promise<string | null>; cliPath(): Promise<string>; stopAll(): Promise<void>
       filePath(f: File): string; onEvent(cb: (event: string, data: any) => void): () => void
     }
   }

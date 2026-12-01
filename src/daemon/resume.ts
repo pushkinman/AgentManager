@@ -8,11 +8,10 @@ const text = (c: unknown): string =>
   typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x?.type === 'text' ? x.text : '')).join(' ') : ''
 
 /** Best effort: the transcript format is internal to Claude Code and may change. */
-export function listSessions(cwd?: string, limit = 60): SessionInfo[] {
+export function listSessions(cwd?: string, limit = 60, extra: { file: string; id: string; cwd: string; mtime: number }[] = []): SessionInfo[] {
   const root = join(claudeConfigDir(), 'projects')
-  if (!existsSync(root)) return []
-  const dirs = cwd ? [cwd.replace(/[^A-Za-z0-9]/g, '-')] : readdirSync(root)
-  const files: { f: string; id: string; m: number }[] = []
+  const dirs = !existsSync(root) ? [] : cwd ? [cwd.replace(/[^A-Za-z0-9]/g, '-')] : readdirSync(root)
+  const files: { f: string; id: string; m: number; archived?: boolean }[] = []
   for (const d of dirs) {
     const dir = join(root, d)
     if (!existsSync(dir)) continue
@@ -21,9 +20,11 @@ export function listSessions(cwd?: string, limit = 60): SessionInfo[] {
       try { files.push({ f, id: n.slice(0, -6), m: statSync(f).mtimeMs }) } catch { /* raced */ }
     }
   }
+  const here = new Set(files.map((x) => x.id))
+  for (const x of extra) if (!here.has(x.id)) files.push({ f: x.file, id: x.id, m: x.mtime, archived: true })
   files.sort((a, b) => b.m - a.m)
   const out: SessionInfo[] = []
-  for (const { f, id, m } of files) {
+  for (const { f, id, m, archived } of files) {
     if (out.length >= limit) break
     let title = '', where = '', n = 0
     try {
@@ -40,7 +41,7 @@ export function listSessions(cwd?: string, limit = 60): SessionInfo[] {
         }
       }
     } catch { continue }
-    if (n && title && where) out.push({ id, cwd: where, title, updated: m, messages: n })
+    if (n && title && where) out.push({ id, cwd: where, title, updated: m, messages: n, ...(archived ? { archived } : {}) })
   }
   return out
 }

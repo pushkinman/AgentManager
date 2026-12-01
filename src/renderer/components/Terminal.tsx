@@ -137,6 +137,11 @@ export function TerminalView({ id, active }: { id: string; active: boolean }) {
     ;(host.current as any)?.__refit?.()
   }, [isDark, settings.fontFamily, settings.fontSize, settings.scrollback])
   const overlay = useUI((s) => !!s.card || (!!s.overlay && s.overlay.kind !== 'peek')), editing = useUI((s) => s.editing), find = useUI((s) => s.find)
+  useEffect(() => {
+    const f = () => { if (active && ui().find !== id) ref.current?.focus() }
+    termBus.addEventListener('focus', f)
+    return () => termBus.removeEventListener('focus', f)
+  }, [active, id])
   useEffect(() => { if (active && !overlay && !editing && find !== id) ref.current?.focus() }, [active, overlay, editing, find, id])
   return <div className="term" ref={host} />
 }

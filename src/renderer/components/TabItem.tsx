@@ -8,6 +8,7 @@ import { activeTab, closeTabs, goTab, guard, leadPane, nameOf, op, openCard, rea
 import { hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, statusWord, useNow } from './bits'
 import { Icon } from './icons'
+import { LabelPill, labelTitle, Mark } from './marks'
 
 export const MIME_TAB = 'application/x-am-tabs', MIME_GROUP = 'application/x-am-group'
 export type Drop = { id: string; where: 'before' | 'after' | 'into' } | null
@@ -26,10 +27,8 @@ export function tabMenu(t: Tab): MenuItem[] {
     { label: t.pinned ? 'Unpin' : many ? `Pin ${ids.length} tabs` : 'Pin', icon: 'pin', run: () => void op({ op: 'tab.pin', ids, pinned: !t.pinned }) },
     {},
     { swatches: true, current: t.color, onColor: (color) => void op({ op: 'tab.update', ids, patch: { color } }) },
-    { label: 'Labels', icon: 'tag', sub: [
-      ...s.state.labels.map((l): MenuItem => { const on = tabs.every((x) => x.labelIds.includes(l.id)); return { label: l.name, checked: on, run: () => void op({ op: 'tab.label', ids, labelId: l.id, on: !on }) } }),
-      ...(s.state.labels.length ? [{}] : []), { label: 'New or edit labels…', run: () => set({ overlay: { kind: 'labels', tabIds: ids } }) }
-    ] },
+    { label: 'Labels…', icon: 'tag', key: '⌘L', run: () => set({ overlay: { kind: 'labels', tabIds: ids } }) },
+    { label: 'Icon…', icon: 'spark', run: () => set({ overlay: { kind: 'icon', tabIds: ids } }) },
     { label: 'Group', icon: 'group', sub: [
       { label: many ? `New group from ${ids.length} tabs` : 'New group', run: () => groupTabs(ids) },
       ...groups.filter((g) => g.id !== t.groupId).map((g): MenuItem => ({ label: `Add to ${g.name}`, run: () => void op({ op: 'tab.move', ids, before: null, groupId: g.id }) })),
@@ -111,12 +110,13 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
   }
   const tint = t.color ?? group?.color
   const editing = s.editing === `tab:${t.id}`
-  const second = !strip && (s.density === 'cozy' || status === 'blocked' || status === 'error') && (labels.length > 0 || reason || showSpace)
-  const tags = labels.map((l) => <span key={l.id} className="lab" style={{ ['--lc' as string]: hex(l.color) }}>{l.name}</span>)
+  const inline = strip || s.labelStyle === 'icon' ? labels.filter((l) => strip || l.icon) : []
+  const below = labels.filter((l) => !inline.includes(l))
+  const second = !strip && (s.density === 'cozy' || status === 'blocked' || status === 'error') && (below.length > 0 || reason || showSpace)
   return (
-    <div ref={ref} role="tab" aria-label={`${name}, ${statusWord(status)}`} aria-selected={on} tabIndex={on ? 0 : -1} data-tab={t.id} draggable={!editing}
+    <div ref={ref} role="tab" aria-label={[name, statusWord(status), ...labels.map((l) => l.name)].join(', ')} aria-selected={on} tabIndex={on ? 0 : -1} data-tab={t.id} draggable={!editing}
       className={`tab ${strip ? 'chip' : 'line'} ${on ? 'on' : ''} ${sel ? 'sel' : ''} ${t.pinned ? 'pinned' : ''} ${tint ? 'tinted' : ''} s-${status} ${drop?.id === t.id ? `drop-${drop.where}` : ''}`}
-      style={{ ['--tc' as string]: hex(tint) }} title={[name, statusWord(status), reason, t.note].filter(Boolean).join('\n')}
+      style={{ ['--tc' as string]: hex(tint) }} title={[name, statusWord(status), labels.map(labelTitle).join('  '), reason, t.note].filter(Boolean).join('\n')}
       onClick={click} onDoubleClick={() => set({ editing: `tab:${t.id}` })} onAuxClick={(e) => { if (e.button === 1) closeTabs([t.id]) }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return
@@ -128,16 +128,17 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
       onDragStart={(e) => { e.dataTransfer.setData(MIME_TAB, JSON.stringify(targets(t.id))); e.dataTransfer.effectAllowed = 'move' }}
       onDragOver={over} onDragLeave={() => { if (drop?.id === t.id) setDrop(null) }} onDrop={onDrop} onDragEnd={() => setDrop(null)}>
       <StatusIcon s={status} size={13} />
+      {t.icon && <span className="tmark"><Mark icon={t.icon} color={tint} size={16} /></span>}
       <div className="tmain">
         <div className="l1">
           {editing ? <InlineRename value={name} label="Tab name" onSave={(v) => void op({ op: 'tab.rename', id: t.id, name: v })} /> : <span className="name">{name}</span>}
-          {strip && tags}
+          {inline.map((l) => <LabelPill key={l.id} l={l} />)}
           {t.queue.length > 0 && <span className="meta" title={`${t.queue.length} queued`}><Icon n="queue" size={12} />{t.queue.length}</span>}
           {t.muted && <span className="meta" title="Muted"><Icon n="mute" size={12} /></span>}
           {t.pinned && <span className="meta" title="Pinned"><Icon n="pin" size={12} /></span>}
           {timed && <span className="time">{dur(now - timed.turnStartedAt!)}</span>}
         </div>
-        {second && <div className="l2">{tags}{showSpace && <span className="why where">{spaceLabel(t)}</span>}{reason && <span className="why">{reason}</span>}</div>}
+        {second && <div className="l2">{below.map((l) => <LabelPill key={l.id} l={l} />)}{showSpace && <span className="why where">{spaceLabel(t)}</span>}{reason && <span className="why">{reason}</span>}</div>}
       </div>
       {!editing && <span className="acts">
         {!strip && <button className="ib sm" aria-label={`Edit ${name}`} tabIndex={-1} onClick={(e) => { e.stopPropagation(); openCard(t.id, ref.current!.getBoundingClientRect()) }}><Icon n="more" size={14} /></button>}

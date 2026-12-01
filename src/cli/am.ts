@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { DaemonClient } from '../shared/client'
 import { socketPath } from '../shared/paths'
 import type { Runtime, State, Tab } from '../shared/model'
+import { iconText, splitIcon } from '../shared/icons'
 import { leaves, rollupOf, spaceName, tabName, uid } from '../shared/tabOps'
 
 const HELP = `am: control AgentManager from a terminal
@@ -13,7 +14,7 @@ const HELP = `am: control AgentManager from a terminal
   am read TAB [--lines N]                      print the terminal's text
   am wait TAB [--for done|blocked|idle|any] [--timeout SECONDS]
   am focus TAB | am rename TAB NAME | am close TAB
-  am label TAB LABEL [--off] [--color COLOR]
+  am label TAB LABEL [--off] [--color COLOR] [--icon EMOJI]
   am notify TEXT                               show a message in the app
 
 TAB is an id, a name, or "." for the tab this command runs in. Add --json for JSON output.
@@ -47,7 +48,7 @@ async function main() {
   const term = (t: Tab) => (leaves(t.root).find((l) => l.id === t.focusedPane) ?? leaves(t.root)[0]!).terminalId
   switch (cmd) {
     case 'ls': {
-      const rows = state.tabs.map((t) => ({ id: t.id, name: name(t), space: spaceName(state.spaces.find((s) => s.id === t.spaceId)!), group: state.groups.find((g) => g.id === t.groupId)?.name ?? null, labels: t.labelIds.map((l) => state.labels.find((x) => x.id === l)?.name), pinned: t.pinned, status: rollupOf(t, runtime) }))
+      const rows = state.tabs.map((t) => ({ id: t.id, name: name(t), space: spaceName(state.spaces.find((s) => s.id === t.spaceId)!), group: state.groups.find((g) => g.id === t.groupId)?.name ?? null, labels: t.labelIds.map((l) => state.labels.find((x) => x.id === l)).filter((l) => !!l).map((l) => `${iconText(l.icon)} ${l.name}`.trim()), icon: t.icon, pinned: t.pinned, status: rollupOf(t, runtime) }))
       print(rows, rows.map((r) => `${r.id.padEnd(11)} ${r.status.padEnd(8)} ${r.space.padEnd(16)} ${r.name}${r.group ? `  (${r.group})` : ''}${r.labels.length ? `  [${r.labels.join(', ')}]` : ''}`).join('\n') || 'No tabs')
       break
     }
@@ -86,7 +87,7 @@ async function main() {
     case 'label': {
       const t = find(rest[0]), n = rest.slice(1).join(' ')
       let l = state.labels.find((x) => x.name.toLowerCase() === n.toLowerCase())
-      if (!l) { if (opt.off) throw new Error(`No label "${n}"`); l = { id: uid(), name: n, color: String(opt.color ?? 'blue') }; await c.call('op', { ops: [{ op: 'label.save', label: l }] }) }
+      if (!l) { if (opt.off) throw new Error(`No label "${n}"`); const t2 = splitIcon(n); l = state.labels.find((x) => x.name.toLowerCase() === t2.name.toLowerCase()) ?? { id: uid(), name: t2.name || n, color: String(opt.color ?? 'blue'), icon: opt.icon ? String(opt.icon) : t2.icon, group: 'General' }; await c.call('op', { ops: [{ op: 'label.save', label: l }] }) }
       await c.call('op', { ops: [{ op: 'tab.label', ids: [t.id], labelId: l.id, on: !opt.off }] }); print({ ok: true }, 'ok'); break
     }
     case 'notify': await c.call('notify', { id: process.env.AM_TERMINAL_ID, text: rest.join(' ') }); print({ ok: true }, 'ok'); break

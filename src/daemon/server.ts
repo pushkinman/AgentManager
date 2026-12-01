@@ -1,18 +1,21 @@
 import { execFile } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer, connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { emptyState, type Attention, type GitInfo, type PaneNode, type Runtime, type Space, type Tab, TerminalMeta, Tab as TabSchema, Space as SpaceSchema } from '../shared/model'
+import { emptyState, State as StateSchema, type State, type Attention, type GitInfo, type PaneNode, type Runtime, type Space, type Tab, TerminalMeta, Tab as TabSchema, Space as SpaceSchema } from '../shared/model'
 import { planNotification, notificationText } from '../shared/notify'
 import { expandHome } from '../shared/paths'
 import { lineReader, PROTOCOL, type Api, type EventName, type Events, type Method, type NewTab, type Params, type Request } from '../shared/protocol'
 import { applyExit, applyHook, applyInterrupt, applyOsc, applySeen, clean, newRuntime, type Change, type HookPayload } from '../shared/status'
-import { applyOp, leaves, mapPane, normalize, removePane, spaceName, tabName, uid } from '../shared/tabOps'
+import { addDefaultLabels, applyOp, leaves, mapPane, normalize, removePane, spaceName, tabName, uid } from '../shared/tabOps'
 import * as g from './git'
 import { installScripts, setUserHooks, writeSessionSettings } from './hooks'
 import { listSessions } from './resume'
-import { Store } from './store'
+import { Archive, SESSION } from './archive'
+import { adapt, exportTo, merge, openExport } from './portable'
+import { Store, writeSafely } from './store'
+import { countsOf, readState } from '../shared/state'
 import { Term, type LaunchContext } from './terminals'
 
 interface Client {
@@ -20,13 +23,17 @@ interface Client {
   /** Terminals this client streams; an array value buffers output until its snapshot is sent. */
   subs: Map<string, string[] | null>
 }
-export interface DaemonOptions { dataDir: string; socket: string; resources: string; env?: NodeJS.ProcessEnv; version?: string; now?: () => number; osNotify?: boolean }
+export interface DaemonOptions { dataDir: string; mirrorDir?: string; claudeDir?: string; socket: string; resources: string; env?: NodeJS.ProcessEnv; version?: string; now?: () => number; osNotify?: boolean }
 
 export class Daemon {
   store: Store
   terms = new Map<string, Term>()
   runtime = new Map<string, Runtime>()
   gitInfo = new Map<string, GitInfo>()
+  archive: Archive
+  private screens: string
+  private screenAt = new Map<string, number>()
+  private lastSweep = 0
   private clients = new Set<Client>()
   private dark = true
   private binDir: string
@@ -39,8 +46,12 @@ export class Daemon {
 
   constructor(private o: DaemonOptions) {
     this.now = o.now ?? Date.now
-    this.store = new Store(o.dataDir)
+    this.store = new Store(o.dataDir, { mirror: o.mirrorDir, version: o.version, onHealth: (h) => this.emit('health', h) })
+    this.archive = new Archive(join(o.dataDir, 'conversations'))
+    this.screens = join(o.dataDir, 'screens')
     this.binDir = join(o.dataDir, 'bin')
+    // Once only, so labels you delete stay deleted.
+    if (!this.store.state.labelsSeeded) { addDefaultLabels(this.store.state); this.store.state.labelsSeeded = true; this.store.save() }
     installScripts(o.resources, this.binDir)
   }
 
@@ -59,12 +70,31 @@ export class Daemon {
     await new Promise<void>((r, j) => { this.server.once('error', j); this.server.listen(p, r) })
     chmodSync(p, 0o600)
     this.restore()
-    this.timers.push(setInterval(() => this.pollGit(), 5000), setInterval(() => this.tick(), 5000))
+    this.timers.push(setInterval(() => this.pollGit(), 5000), setInterval(() => this.tick(), 5000), setInterval(() => this.saveScreens(), 60_000), setInterval(() => this.keepConversations(), 600_000))
+    setTimeout(() => this.keepConversations(), 3000).unref()
   }
 
+  private relistening = false
+  private relisten() {
+    if (this.relistening) return
+    this.relistening = true
+    // Closing a listener also removes its path, so the old one goes first. Open connections stay.
+    this.server.close()
+    setTimeout(() => {
+      this.relistening = false
+      if (this.closing) return
+      this.server = createServer((s) => this.accept(s))
+      this.server.on('error', (e) => console.error('relisten', e))
+      mkdirSync(join(this.o.socket, '..'), { recursive: true, mode: 0o700 })
+      this.server.listen(this.o.socket, () => { try { chmodSync(this.o.socket, 0o600) } catch { /* raced */ } })
+    }, 50)
+  }
   private restore() {
     const used = new Set(this.store.state.tabs.flatMap((t) => leaves(t.root).map((l) => l.terminalId)))
     for (const id of Object.keys(this.store.state.terminals)) if (!used.has(id)) delete this.store.state.terminals[id]
+    // Screens are kept for open tabs and for closed ones that can still be reopened.
+    const wanted = new Set([...used, ...this.store.state.closed.flatMap((c) => Object.keys(c.terminals))])
+    if (existsSync(this.screens)) for (const f of readdirSync(this.screens)) if (!wanted.has(f.replace(/\.ans$/, ''))) rmSync(join(this.screens, f), { force: true })
     let i = 0
     for (const id of used) {
       const meta = this.store.state.terminals[id] ??= TerminalMeta.parse({ id, cwd: homedir(), kind: 'shell' })
@@ -81,7 +111,8 @@ export class Daemon {
   private spawn(meta: TerminalMeta) {
     const rt = newRuntime(meta.id, meta.cwd, this.now())
     this.runtime.set(meta.id, rt)
-    const old = this.terms.get(meta.id)
+    const old = this.terms.get(meta.id), again = meta.launch.resume ?? meta.sessionId
+    if (again) try { this.archive.restore(again, meta.cwd) } catch (e) { console.error('conversation restore', e) }
     let term: Term
     try {
       term = new Term(meta, this.ctx(), {
@@ -89,8 +120,8 @@ export class Daemon {
         report: (id, r) => this.change(id, (rt) => applyOsc(rt, r, this.now())),
         title: (id, t) => this.patch(id, { title: clean(t, 120) }),
         cwd: (id, p) => this.setCwd(id, p),
-        exit: (id, code) => { if (this.terms.get(id) === term) this.onExit(id, code) }
-      }, this.store.state.settings.scrollback, () => this.dark, old?.cols, old?.rows)
+        exit: (id, code, sig) => { if (this.terms.get(id) === term) this.onExit(id, code, sig) }
+      }, this.store.state.settings.scrollback, () => this.dark, old?.cols, old?.rows, old ? '' : this.earlier(meta))
     } catch (e) {
       this.runtime.set(meta.id, { ...rt, alive: false, status: 'error', message: clean(String(e)) })
       this.emit('runtime', this.runtime.get(meta.id)!)
@@ -120,14 +151,16 @@ export class Daemon {
       c.sock.once('drain', go); c.sock.once('close', go)
     }
   }
-  private onExit(id: string, code: number) {
+  private onExit(id: string, code: number, sig = 0) {
     const c = this.change(id, (r) => applyExit(r, code, this.now()))
     const tab = this.tabOf(id)
     // A clean shell exit closes its pane, as a terminal user expects.
-    if (tab && code === 0 && c?.trigger === null && !this.closing) {
-      const leaf = leaves(tab.root).find((l) => l.terminalId === id)
-      if (leaf) this.closePane(tab, leaf.id)
-    }
+    // Not when the shell was killed, and not at once: when the Mac shuts down, shells go before this
+    // service does, and that must not close your tabs.
+    if (tab && code === 0 && sig === 0 && c?.trigger === null && !this.closing) setTimeout(() => {
+      const t = this.tabOf(id), leaf = t && leaves(t.root).find((l) => l.terminalId === id)
+      if (t && leaf && !this.closing && !this.terms.get(id)?.alive) this.closePane(t, leaf.id)
+    }, 900)
   }
   private setCwd(id: string, p: string) {
     const m = this.store.state.terminals[id]
@@ -213,15 +246,17 @@ export class Daemon {
 
   private onHook(id: string, p: HookPayload) {
     const meta = this.store.state.terminals[id]
-    if (!meta || !this.runtime.has(id)) return
+    // Programs say goodbye as the service stops; that must not erase what to resume.
+    if (!meta || !this.runtime.has(id) || this.closing) return
     const ev = p.hook_event_name, sid = typeof p.session_id === 'string' && /^[\w-]{8,64}$/.test(p.session_id) ? p.session_id : null
     const sub = typeof p.agent_id === 'string'
     // A session can only be resumed once it has a prompt in it.
     if (!sub && sid && (ev === 'UserPromptSubmit' || ev === 'Stop') && (meta.sessionId !== sid || meta.kind !== 'claude')) {
-      meta.sessionId = sid; meta.kind = 'claude'; this.saved()
-    } else if (ev === 'SessionStart' && p.source === 'clear') { meta.sessionId = null; this.saved() }
-    else if (ev === 'SessionEnd' && (p.reason === 'prompt_input_exit' || p.reason === 'logout')) { meta.sessionId = null; meta.kind = 'shell'; this.saved() }
+      this.setSession(meta, sid); meta.kind = 'claude'; this.saved()
+    } else if (ev === 'SessionStart' && p.source === 'clear') { this.setSession(meta, null); this.saved() }
+    else if (ev === 'SessionEnd' && (p.reason === 'prompt_input_exit' || p.reason === 'logout')) { this.setSession(meta, null); meta.kind = 'shell'; this.saved() }
     if (typeof p.cwd === 'string' && !sub) this.setCwd(id, p.cwd)
+    if (this.store.state.settings.archive && typeof p.transcript_path === 'string' && (ev === 'Stop' || ev === 'StopFailure' || ev === 'SessionEnd')) { const f = p.transcript_path, cwd = meta.cwd; setTimeout(() => { try { this.archive.save(f, cwd) } catch (e) { console.error('archive', e) } }, 400) }
     this.change(id, (r) => applyHook(r, p, this.now()))
   }
   private onMeter(id: string, p: any) {
@@ -234,6 +269,89 @@ export class Daemon {
         sevenDayPct: num(p?.rate_limits?.seven_day?.used_percentage), sevenDayResets: num(p?.rate_limits?.seven_day?.resets_at)
       }
     })
+  }
+
+  /* ---------- keeping things ---------- */
+  private setSession(meta: TerminalMeta, id: string | null) {
+    if (meta.sessionId && meta.sessionId !== id) meta.past = [...meta.past.filter((x) => x.id !== meta.sessionId), { id: meta.sessionId, at: this.now() }].slice(-50)
+    meta.sessionId = id
+  }
+  private keepConversations() {
+    const st = this.store.state
+    if (!st.settings.archive) return
+    try { this.archive.sweep([...st.spaces.map((s) => s.path), ...Object.values(st.terminals).map((t) => t.cwd)]) } catch (e) { console.error('sweep', e) }
+    this.lastSweep = this.now()
+  }
+  private saveScreens() {
+    if (!this.store.state.settings.restoreScreens) return
+    for (const [id, t] of this.terms) {
+      if (this.store.state.terminals[id]?.kind !== 'shell' || (this.screenAt.get(id) ?? 0) >= t.lastOutput) continue
+      try {
+        const s = t.screenText()
+        if (s === null) continue
+        mkdirSync(this.screens, { recursive: true, mode: 0o700 })
+        writeSafely(join(this.screens, `${id}.ans`), s)
+        this.screenAt.set(id, this.now())
+      } catch (e) { console.error('screen', id, e) }
+    }
+  }
+  private earlier(meta: TerminalMeta): string {
+    if (meta.kind !== 'shell' || !this.store.state.settings.restoreScreens || !/^[A-Za-z0-9]+$/.test(meta.id)) return ''
+    try { return readFileSync(join(this.screens, `${meta.id}.ans`), 'utf8').slice(-4_000_000) } catch { return '' }
+  }
+  /** Remembers tabs as they close, so a slip or a closed space can be undone. */
+  private remember(tabs: Tab[]) {
+    const st = this.store.state
+    for (const t of tabs) {
+      const sp = st.spaces.find((s) => s.id === t.spaceId), g = st.groups.find((x) => x.id === t.groupId)
+      const terminals: Record<string, TerminalMeta> = {}
+      for (const l of leaves(t.root)) { const m = st.terminals[l.terminalId]; if (m) terminals[l.terminalId] = structuredClone(m) }
+      st.closed.unshift({ id: uid(), at: this.now(), spacePath: sp?.path ?? Object.values(terminals)[0]?.cwd ?? homedir(), spaceName: sp?.name ?? null, spaceColor: sp?.color ?? 'slate', groupName: g?.name ?? null, groupColor: g?.color ?? null, tab: structuredClone({ ...t, queue: [], settled: false }), terminals })
+    }
+    st.closed = st.closed.slice(0, 100)
+  }
+  private reopen(id?: string): { tabId: string } {
+    const st = this.store.state, c = id ? st.closed.find((x) => x.id === id) : st.closed[0]
+    if (!c) throw new Error('Nothing to reopen')
+    let sp = st.spaces.find((s) => s.path === c.spacePath)
+    if (!sp) { sp = SpaceSchema.parse({ id: uid(), path: c.spacePath, name: c.spaceName, color: c.spaceColor }); st.spaces.push(sp) }
+    let g = c.groupName ? st.groups.find((x) => x.spaceId === sp.id && x.name === c.groupName) : undefined
+    if (c.groupName && !g) { g = { id: uid(), spaceId: sp.id, name: c.groupName, color: c.groupColor ?? 'slate', collapsed: false, pinned: false }; st.groups.push(g) }
+    const open = new Set(Object.values(st.terminals).map((t) => t.sessionId).filter(Boolean)), ids = new Map<string, string>(), metas: TerminalMeta[] = []
+    const pane = (n: PaneNode): PaneNode => {
+      if (n.type === 'split') return { ...n, a: pane(n.a), b: pane(n.b) }
+      const old = c.terminals[n.terminalId] ?? TerminalMeta.parse({ id: n.terminalId, cwd: c.spacePath, kind: 'shell' })
+      const tid = st.terminals[old.id] ? uid() : old.id
+      ids.set(n.terminalId, tid)
+      const m = { ...structuredClone(old), id: tid, sessionId: old.sessionId && open.has(old.sessionId) ? null : old.sessionId }
+      st.terminals[tid] = m; metas.push(m)
+      return { ...n, terminalId: tid }
+    }
+    const tab: Tab = { ...structuredClone(c.tab), id: st.tabs.some((t) => t.id === c.tab.id) ? uid() : c.tab.id, spaceId: sp.id, groupId: g?.id ?? null, root: pane(c.tab.root) }
+    st.tabs.push(tab)
+    st.closed = st.closed.filter((x) => x !== c)
+    normalize(st)
+    for (const m of metas) this.spawn(m)
+    this.saved()
+    return { tabId: tab.id }
+  }
+  /** Swaps in other state: programs in tabs that exist in both keep running, the rest end or start. */
+  private replaceState(next: State) {
+    const st = this.store.state, keepIds = new Set(next.tabs.flatMap((t) => leaves(t.root).map((l) => l.terminalId)))
+    for (const id of [...this.terms.keys()]) if (!keepIds.has(id)) this.kill(id)
+    next.deviceId = st.deviceId; next.savedBy = st.savedBy
+    for (const k of Object.keys(st)) delete (st as Record<string, unknown>)[k]
+    Object.assign(st, next)
+    for (const id of Object.keys(st.terminals)) if (!keepIds.has(id)) delete st.terminals[id]
+    let i = 0
+    for (const id of keepIds) {
+      const meta = (st.terminals[id] ??= TerminalMeta.parse({ id, cwd: homedir(), kind: 'shell' })), t = this.terms.get(id)
+      if (t) { Object.assign(t.meta, meta); st.terminals[id] = t.meta; continue }
+      this.runtime.set(id, newRuntime(id, meta.cwd, this.now()))
+      setTimeout(() => { if (st.terminals[id] && !this.terms.has(id) && !this.closing) this.spawn(st.terminals[id]!) }, i++ * 100)
+    }
+    this.saved()
+    this.store.flush()
   }
 
   /* ---------- prompt delivery ---------- */
@@ -291,6 +409,8 @@ export class Daemon {
 
   /* ---------- periodic work ---------- */
   private tick() {
+    // Without its socket nobody could reach this service, and a second one might be started.
+    if (!this.closing && !existsSync(this.o.socket)) this.relisten()
     const mins = this.store.state.settings.remindMinutes
     if (mins > 0) for (const [id, r] of this.runtime) {
       if (r.status === 'blocked' && this.now() - (this.reminded.get(id) ?? this.now()) >= mins * 60000) this.raise(id, 'blocked', null, true)
@@ -355,6 +475,8 @@ export class Daemon {
   }
   private closeTabs(ids: string[]) {
     const st = this.store.state
+    this.saveScreens()
+    this.remember(st.tabs.filter((t) => ids.includes(t.id)))
     for (const t of st.tabs.filter((t) => ids.includes(t.id))) for (const l of leaves(t.root)) this.kill(l.terminalId)
     st.tabs = st.tabs.filter((t) => !ids.includes(t.id))
     normalize(st)
@@ -376,11 +498,14 @@ export class Daemon {
   /* ---------- api ---------- */
   private api: { [M in Method]: (p: Params<M>, c: Client) => unknown } = {
     hello: (p, c) => { c.role = p.role; if (p.role === 'app') void this.pollGit(); return { protocol: PROTOCOL, version: this.o.version ?? '0', pid: process.pid } },
-    snapshot: () => ({ state: this.store.state, runtime: Object.fromEntries(this.runtime), git: Object.fromEntries(this.gitInfo) }),
+    snapshot: () => ({ state: this.store.state, runtime: Object.fromEntries(this.runtime), git: Object.fromEntries(this.gitInfo), health: this.store.health }),
     op: ({ ops }) => {
       // Validate on a copy so a bad batch leaves nothing half-applied.
       const draft = structuredClone(this.store.state)
       for (const o of ops) applyOp(draft, o)
+      // Nothing that could not be read back is ever accepted.
+      const check = StateSchema.safeParse(draft)
+      if (!check.success) { const e = check.error.issues[0]!; throw new Error(`Not a valid value: ${e.path.join('.')}`) }
       const live = Object.keys(draft.terminals)
       Object.assign(this.store.state, draft)
       // Terminals hold a reference to their metadata; keep both in step.
@@ -481,7 +606,32 @@ export class Daemon {
       await g.removeWorktree(sp.path)
       return null
     },
-    sessions: ({ cwd }) => listSessions(cwd),
+    sessions: ({ cwd }) => listSessions(cwd, 60, this.archive.list().filter((m) => !cwd || m.cwd === cwd).map((m) => ({ file: this.archive.file(m.id), id: m.id, cwd: m.cwd, mtime: m.mtime || m.savedAt }))),
+    'tab.reopen': ({ id }) => this.reopen(id),
+    'data.info': () => {
+      const a = this.archive.list()
+      return { dir: this.o.dataDir, mirror: this.o.mirrorDir ?? null, health: this.store.health, counts: countsOf(this.store.state), backups: this.store.list(), conversations: { count: a.length, bytes: a.reduce((n, m) => n + m.size, 0) }, extraError: this.store.extraError }
+    },
+    'data.backup': () => { this.store.flush(); this.keepConversations(); this.store.mirror(); return { id: this.store.keep('manual') } },
+    'data.restore': ({ id }) => {
+      const next = readState(this.store.read(id)).state
+      this.store.flush(); this.saveScreens(); this.store.keep('before-restore')
+      this.replaceState(next)
+      return { counts: countsOf(next) }
+    },
+    'data.export': ({ file, conversations }) => { this.store.flush(); if (conversations) this.keepConversations(); return exportTo(expandHome(file), this.store.state, conversations ? this.archive : null, this.o.version ?? '') },
+    'data.inspect': ({ file }) => openExport(expandHome(file), async (x) => x.info),
+    'data.import': ({ file, mode }) => openExport(expandHome(file), async (x) => {
+      this.store.flush(); this.saveScreens(); this.store.keep('before-import')
+      const add = adapt(x.read.state, x.manifest.home), home = new Map(Object.values(add.terminals).filter((t) => t.sessionId).map((t) => [t.sessionId!, t.cwd]))
+      for (const [id, cwd] of Object.entries(x.manifest.sessions ?? {})) if (SESSION.test(id) && typeof cwd === 'string') this.archive.adopt(id, join(x.dir, 'conversations', `${id}.jsonl`), home.get(id) ?? (cwd.startsWith(x.manifest.home) ? homedir() + cwd.slice(x.manifest.home.length) : cwd))
+      let next = add
+      if (mode === 'merge') { next = structuredClone(this.store.state); merge(next, add) }
+      next = readState(JSON.parse(JSON.stringify(next))).state
+      this.replaceState(next)
+      return { counts: countsOf(next) }
+    }),
+    'health.seen': () => { this.store.health.notes = []; this.emit('health', this.store.health); return null },
     userHooks: ({ on }) => { setUserHooks(on, this.binDir); applyOp(this.store.state, { op: 'settings', patch: { userHooks: on } }); this.saved(); return null },
     shutdown: () => { setTimeout(() => void this.stop().then(() => process.exit(0)), 50); return null }
   }
@@ -514,12 +664,18 @@ export class Daemon {
   private push<E extends EventName>(c: Client, event: E, data: Events[E]) { this.line(c, { event, data }) }
   private emit<E extends EventName>(event: E, data: Events[E]) { for (const c of this.clients) if (c.role) this.push(c, event, data) }
 
-  async stop() {
+  private stopping: Promise<void> | null = null
+  stop(): Promise<void> { return this.stopping ??= this.shutDown() }
+  private async shutDown() {
     this.closing = true
     for (const t of this.timers) clearInterval(t)
-    for (const t of this.terms.values()) t.kill()
+    // Saved before anything is told to quit, so a hurried shutdown has nothing left to lose.
+    try { this.saveScreens() } catch (e) { console.error(e) }
+    try { this.store.flush() } catch (e) { console.error('save before stopping failed', e) }
+    this.keepConversations()
+    await Promise.all([...this.terms.values()].map((t) => t.kill()))
     // A full disk or missing folder must not leave the service impossible to stop.
-    try { this.store.flush() } catch (e) { console.error('final save failed', e) }
+    try { this.store.close() } catch (e) { console.error('final save failed', e) }
     for (const c of this.clients) c.sock.destroy()
     await new Promise<void>((r) => this.server.close(() => r()))
   }

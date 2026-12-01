@@ -1,9 +1,13 @@
-import type { Attention, ClaudeLaunch, GitInfo, Runtime, State, Tab } from './model'
+import type { Attention, ClaudeLaunch, GitInfo, Health, Runtime, State, Tab } from './model'
+import type { Counts } from './state'
 import type { Op } from './tabOps'
 
 export const PROTOCOL = 1
 
-export interface SessionInfo { id: string; cwd: string; title: string; updated: number; messages: number }
+export interface BackupRow { id: string; at: number; reason: string; app: string; counts: Counts; where: string; bytes: number }
+export interface ExportRow { at: number; app: string; counts: Counts; conversations: number; bytes: number; repaired: number }
+export interface DataInfo { dir: string; mirror: string | null; health: Health; counts: Counts; backups: BackupRow[]; conversations: { count: number; bytes: number }; extraError: string | null }
+export interface SessionInfo { archived?: boolean; id: string; cwd: string; title: string; updated: number; messages: number }
 export interface Worktree { path: string; branch: string | null; main: boolean; locked: boolean; dirty: boolean }
 export interface ChangeFile { path: string; status: string; staged: boolean }
 
@@ -15,7 +19,7 @@ export interface NewTab {
 /** Every daemon request: params → result. The same map types the app, the CLI and the daemon. */
 export interface Api {
   hello: (p: { protocol: number; role: 'app' | 'cli' }) => { protocol: number; version: string; pid: number }
-  snapshot: (p: object) => { state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo> }
+  snapshot: (p: object) => { state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo>; health?: Health }
   op: (p: { ops: Op[] }) => null
   'space.create': (p: { path: string; name?: string; parentSpaceId?: string; worktreeBranch?: string; empty?: boolean }) => { spaceId: string; tabId: string | null }
   'space.close': (p: { id: string }) => null
@@ -41,6 +45,14 @@ export interface Api {
   'worktree.create': (p: { spaceId: string; branch: string; base?: string; launch?: ClaudeLaunch }) => { spaceId: string; tabId: string | null; path: string }
   'worktree.remove': (p: { spaceId: string }) => null
   sessions: (p: { cwd?: string }) => SessionInfo[]
+  'tab.reopen': (p: { id?: string }) => { tabId: string }
+  'data.info': (p: object) => DataInfo
+  'data.backup': (p: object) => { id: string | null }
+  'data.restore': (p: { id: string }) => { counts: Counts }
+  'data.export': (p: { file: string; conversations: boolean }) => ExportRow
+  'data.inspect': (p: { file: string }) => ExportRow
+  'data.import': (p: { file: string; mode: 'merge' | 'replace' }) => { counts: Counts }
+  'health.seen': (p: object) => null
   userHooks: (p: { on: boolean }) => null
   shutdown: (p: object) => null
 }
@@ -58,6 +70,7 @@ export interface Events {
   attention: Attention
   message: { id: string | null; text: string }
   focus: { tabId: string }
+  health: Health
 }
 export type EventName = keyof Events
 

@@ -38,13 +38,44 @@ Status comes from the OSC 7501 reports Claude Code (2.1.295+) sends to the termi
 such as the permission being asked for, and allow resume. Your `~/.claude` is untouched unless you turn on
 Settings → Claude → "Also track claude typed into plain terminals".
 
-## New task
+## New tabs
 
-⌘N opens the composer: type a prompt and press Enter. Pick the space, model, permission mode or a new git worktree below it.
-⇧⌘N starts a blank Claude tab, ⌘T a terminal.
+⌘T (or ⌘N, or any + button) opens a terminal. Type `claude` there as usual: alerts, cost, context and resume all work, because
+AgentManager's terminals load your own zsh files and then add the reporting hooks to `claude`. Your dotfiles and `~/.claude` are
+not changed. (This covers zsh; with another shell, use Settings → Claude.)
+⇧⌘T opens a tab already running Claude, and ⇧⌘N starts Claude with a prompt, model, permission mode or worktree.
+
+## Icon labels
+
+Labels carry an emoji or one of 18 symbols, in groups: General, Pull requests and Work to start with. They come from
+[TabMarks](https://github.com/pushkinman/TabMarks).
+
+- **⌘L:** type a few letters and press Enter. With the box empty, 1–9 apply a label, ← → switch group, ⌘⌫ clears.
+  Typing a new name creates it; start with an emoji (`🦊 Fox`) to give it an icon.
+- **One at a time:** in a group set this way (Pull requests is), choosing a label replaces the previous one.
+- **Manage labels:** icon, color, group, order, merge, delete, restore the starter set.
+- **Tab icons:** right-click → Icon…, or the tab card (⌘E).
+- **Settings → Look → Labels on tabs:** icon and text, icon only, or text only.
+
+## Your data
+
+Settings → Data shows the save state, backups, export and import.
+
+- **What is kept:** spaces, tabs, panes, groups, colors, icons, labels, notes, queues, presets, snippets, shortcuts, settings, view
+  choices, recently closed tabs (⇧⌘T reopens), terminal output, and copies of Claude conversations.
+- **How it is saved:** each change is written to a new file, flushed, read back, and swapped in. Nothing that could not be read back
+  is accepted. If saving fails you are told at once and it keeps trying.
+- **Backups:** every ten minutes while things change, plus before updates, restores and imports. Kept for a year, with a second copy
+  in `~/.agentmanager/backups`, and optionally in a folder you choose. A damaged or deleted data folder is restored from the newest good copy.
+- **Damage:** a bad value costs only itself, and the original file is kept as `damaged-…`. Data from a newer version is never opened or changed.
+- **Conversations:** Claude Code deletes its own after 30 days by default. Copies are kept here and put back when you resume.
+- **Export:** one verified file. Import checks it, shows what is inside, and adds to or replaces what you have. Imported files cannot
+  start programs with special permissions or send prompts by themselves.
+- Files are readable only by you and are not encrypted; use FileVault, and keep exports somewhere private.
 
 ## Good to know
 
+- Closing a tab or stopping the service ends what runs in it. Jobs started with `nohup` in the background are left alone.
 - Quitting the app leaves agents running in a background service. To stop everything: Settings → Service.
 - After a reboot, tabs return and Claude tabs run `claude --resume`.
 - Queued prompts are sent after a turn ends. They wait while Claude is asking something or while you are typing.

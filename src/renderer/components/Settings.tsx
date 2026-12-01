@@ -4,9 +4,10 @@ import { call } from '../api'
 import { chord, COMMANDS, keyOf, pretty, type Command } from '../stores/commands'
 import { guard, op, set, useUI } from '../stores/store'
 import { Modal, StatusIcon, Toggle } from './bits'
+import { Data } from './Data'
 import { Icon } from './icons'
 
-const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Updates', 'away'], ['Service', 'server']] as const
+const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Data', 'folder'], ['Updates', 'away'], ['Service', 'server']] as const
 const FONTS = [['SF Mono', 'ui-monospace, Menlo, monospace'], ['Menlo', 'Menlo, Monaco, monospace'], ['Monaco', 'Monaco, monospace'], ['JetBrains Mono', '"JetBrains Mono", ui-monospace, monospace'], ['Fira Code', '"Fira Code", ui-monospace, monospace']] as const
 
 function KeyRow({ c }: { c: Command }) {
@@ -63,6 +64,7 @@ export function SettingsPanel({ start }: { start?: string }) {
             <div className="box">
               <div className="srow"><span>Tabs</span><Seg label="Tabs" value={s.tabPos} options={[['side', 'In the sidebar'], ['top', 'Along the top']]} onPick={(tabPos) => set({ tabPos })} /></div>
               <div className="srow"><span>List density</span><Seg label="List density" value={s.density} options={[['cozy', 'Comfortable'], ['compact', 'Compact']]} onPick={(density) => set({ density })} /></div>
+              <div className="srow"><span>Labels on tabs</span><Seg label="Labels on tabs" value={s.labelStyle} options={[['full', 'Icon and text'], ['icon', 'Icon only'], ['text', 'Text only']]} onPick={(labelStyle) => set({ labelStyle })} /></div>
               <Toggle on={s.glass} label="Translucent sidebar" onChange={(glass) => set({ glass })} />
             </div>
             <div className="box">
@@ -82,6 +84,7 @@ export function SettingsPanel({ start }: { start?: string }) {
             <div className="srow plain"><small>Claude tabs started here report status, cost and session without changing your Claude settings.</small></div>
           </>}
           {sec === 'Keys' && <><div className="srow plain"><small>Click a shortcut to change it. Backspace clears it. ⌘1 to ⌘9 switch tabs, ⌘⌥1 to ⌘⌥9 switch spaces.</small><button onClick={() => put({ keys: {} })}>Reset all</button></div><div className="box">{COMMANDS.map((c) => <KeyRow key={c.id} c={c} />)}</div></>}
+          {sec === 'Data' && <Data />}
           {sec === 'Updates' && <Updates />}
           {sec === 'Service' && <>
             <div className="box"><div className="srow"><span>Background service<small>Terminals keep running when you quit or update the app.</small></span><button className="danger" onClick={() => void window.am.stopAll()}>Stop everything…</button></div></div>

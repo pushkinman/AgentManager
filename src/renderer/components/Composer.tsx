@@ -3,7 +3,7 @@ import { PERMISSION_MODES, type Profile } from '@shared/model'
 import type { SessionInfo } from '@shared/protocol'
 import { spaceName, uid } from '@shared/tabOps'
 import { call } from '../api'
-import { activeTab, fail, goSpace, goTab, goTerminal, guard, newTab, op, openSpace, set, toast, ui, useUI } from '../stores/store'
+import { fail, goSpace, goTab, goTerminal, guard, newTab, op, openSpace, set, toast, ui, useUI } from '../stores/store'
 import { dur } from './bits'
 import { Icon, Kbd } from './icons'
 import { keyFor } from './Sidebar'
@@ -52,7 +52,7 @@ export function Composer() {
     if (r) { goTab(r.tabId); set({ compose: false }) }
   }
   return (
-    <div className="page" onKeyDown={(e) => { if (e.key === 'Escape' && activeTab()) set({ compose: false }) }}><div className="pagein">
+    <div className="page" onKeyDown={(e) => { if (e.key === 'Escape') set({ compose: false }) }}><div className="pagein">
       <h1>What should Claude work on?</h1>
       <div className="composer">
         <textarea ref={box} rows={4} aria-label="Prompt" placeholder="Describe the task, or leave empty to start a blank session" value={p.prompt} onChange={(e) => setP({ ...p, prompt: e.target.value })}
@@ -76,10 +76,23 @@ export function Composer() {
       </div>
       <div className="quick">
         {s.state.profiles.map((x) => <span key={x.id} className="chip2"><button onClick={() => { setP(x); setOther(!!x.model && !MODELS.includes(x.model as never)); box.current?.focus() }}>{x.name}</button><button aria-label={`Delete preset ${x.name}`} onClick={() => void op({ op: 'profile.delete', id: x.id })}><Icon n="close" size={11} /></button></span>)}
-        <button className="chip2 solo" onClick={() => { set({ compose: false }); void newTab('shell', { cwd: sp.path }) }}><Icon n="terminal" size={14} />Open a terminal<Kbd k={keyFor('tab.new')} /></button>
-        {ui().state.tabs.some((t) => t.spaceId === sp.id) && <button className="chip2 solo" onClick={() => set({ compose: false })}>Cancel<Kbd k="esc" /></button>}
+        <button className="chip2 solo" onClick={() => set({ compose: false })}>Cancel<Kbd k="esc" /></button>
       </div>
-      {list.length > 0 && <><h5>Pick up where you left off</h5><div className="rows">{list.map((x) => <button key={x.id} onClick={() => void resume(x)}><Icon n="clock" /><span className="name">{x.title}</span><span className="sub">{open.has(x.id) ? 'open' : `${dur(Date.now() - x.updated)} ago`}</span></button>)}</div></>}
+      {list.length > 0 && <><h5>Pick up where you left off</h5><div className="rows">{list.map((x) => <button key={x.id} onClick={() => void resume(x)}><Icon n="clock" /><span className="name">{x.title}</span><span className="sub">{open.has(x.id) ? 'open' : `${dur(Date.now() - x.updated)} ago${x.archived ? ' · kept copy' : ''}`}</span></button>)}</div></>}
+    </div></div>
+  )
+}
+
+/** A space with no tabs: one obvious action, and what you were last doing here. */
+export function EmptySpace() {
+  const s = useUI(), sp = s.state.spaces.find((x) => x.id === s.spaceId), [list, setList] = useState<SessionInfo[]>([])
+  useEffect(() => { let on = true; setList([]); if (sp) call('sessions', { cwd: sp.path }).then((l) => on && setList(l.slice(0, 5)), () => {}); return () => { on = false } }, [sp?.id])
+  if (!sp) return <Welcome />
+  return (
+    <div className="page"><div className="pagein narrow">
+      <h1>No tabs in {spaceName(sp)}</h1>
+      <div className="quick"><button className="primary big" onClick={() => void newTab('shell', { cwd: sp.path })}><Icon n="terminal" />New terminal<Kbd k={keyFor('tab.new')} /></button></div>
+      {list.length > 0 && <><h5>Resume a Claude session</h5><div className="rows">{list.map((x) => <button key={x.id} onClick={() => void guard(call('tab.create', { spaceId: sp.id, cwd: x.cwd, kind: 'claude', launch: { resume: x.id } })).then((r) => r && goTab(r.tabId))}><Icon n="clock" /><span className="name">{x.title}</span><span className="sub">{dur(Date.now() - x.updated)} ago</span></button>)}</div></>}
     </div></div>
   )
 }

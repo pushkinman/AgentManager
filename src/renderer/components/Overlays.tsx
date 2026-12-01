@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Label } from '@shared/model'
 import type { SessionInfo } from '@shared/protocol'
-import { leaves, spaceName, uid } from '@shared/tabOps'
+import { splitIcon } from '@shared/icons'
+import { labelGroups, leaves, spaceName, uid } from '@shared/tabOps'
 import { call } from '../api'
 import { COMMANDS, keyOf, pretty } from '../stores/commands'
 import { activeLeaf, activeTab, fail, goSpace, goTab, goTerminal, guard, nameOf, needsAttention, op, reasonOf, set, spaceLabel, statusOf, toast, ui, useUI, type Overlay } from '../stores/store'
-import { hex } from '../themes/colors'
-import { dur, Modal, StatusIcon, statusWord, Swatches } from './bits'
+import { dur, Modal, StatusIcon, statusWord, Swatches, Toggle } from './bits'
 import { Icon, Kbd } from './icons'
+import { IconPicker, LabelChooser, LabelPill, labelTitle, Mark } from './marks'
 import { SettingsPanel } from './Settings'
 import { TerminalView } from './Terminal'
 
 const close = () => set({ overlay: null })
 
-const CMD_ICON: Record<string, string> = { compose: 'spark', attention: 'bell', inbox: 'inbox', 'tab.claude': 'spark', 'tab.new': 'terminal', resume: 'clock', fork: 'fork', 'tab.edit': 'palette', 'tab.rename': 'edit', 'tab.pin': 'pin', 'tab.group': 'group', 'tab.labels': 'tag', labels: 'tag', 'tab.color': 'palette', 'tab.mute': 'mute', 'tab.settle': 'away', 'tab.note': 'note', 'tab.queue': 'queue', broadcast: 'broadcast', snippets: 'note', 'pane.right': 'splitRight', 'pane.down': 'splitDown', 'pane.zoom': 'zoom', 'pane.close': 'close', find: 'search', changes: 'diff', sidebar: 'sidebar', 'space.new': 'folder', 'space.rename': 'edit', worktree: 'branch', settings: 'gear', updates: 'away' }
+const CMD_ICON: Record<string, string> = { compose: 'send', attention: 'bell', inbox: 'inbox', 'tab.claude': 'spark', 'tab.new': 'terminal', resume: 'clock', fork: 'fork', 'tab.edit': 'palette', 'tab.rename': 'edit', 'tab.pin': 'pin', 'tab.group': 'group', 'tab.labels': 'tag', 'tab.icon': 'spark', 'tab.new2': 'terminal', labels: 'tag', 'tab.color': 'palette', 'tab.mute': 'mute', 'tab.settle': 'away', 'tab.note': 'note', 'tab.queue': 'queue', broadcast: 'broadcast', snippets: 'note', 'pane.right': 'splitRight', 'pane.down': 'splitDown', 'pane.zoom': 'zoom', 'pane.close': 'close', find: 'search', changes: 'diff', sidebar: 'sidebar', 'space.new': 'folder', 'space.rename': 'edit', worktree: 'branch', settings: 'gear', updates: 'away', data: 'server', 'tab.reopen': 'clock' }
 function Palette() {
   const s = useUI(), [q, setQ] = useState(''), [i, setI] = useState(0), list = useRef<HTMLDivElement>(null)
   const sections = useMemo(() => {
@@ -43,7 +44,7 @@ function Palette() {
 function Inbox() {
   const s = useUI(), list = needsAttention(s)
   const part = (h: string, f: (st: string) => boolean) => { const l = list.filter((a) => f(a.rt.status)); return l.length > 0 && <div key={h}><h5>{h}</h5>{l.map((a) => <button key={a.id} data-autofocus={a === list[0] ? '' : undefined} onClick={() => goTerminal(a.id)}>
-    <StatusIcon s={a.rt.status} size={16} /><span className="col"><span className="name">{nameOf(a.tab, s)}</span><span className="sub wrap">{reasonOf(a.rt) ?? statusWord(a.rt.status)}</span></span><span className="sub">{spaceLabel(a.tab)}<br />{dur(Date.now() - a.rt.since)} ago</span>
+    <StatusIcon s={a.rt.status} size={16} /><span className="col"><span className="name"><Mark icon={a.tab.icon} color={a.tab.color} size={14} />{nameOf(a.tab, s)}</span><span className="sub wrap">{reasonOf(a.rt) ?? statusWord(a.rt.status)}</span></span><span className="sub">{spaceLabel(a.tab)}<br />{dur(Date.now() - a.rt.since)} ago</span>
   </button>)}</div> }
   return (
     <Modal title="Inbox">
@@ -55,39 +56,52 @@ function Inbox() {
 function Confirm({ o }: { o: Extract<Overlay, { kind: 'confirm' }> }) {
   return <Modal title={o.title} foot={<><button data-autofocus onClick={close}>Cancel</button><button className="danger" onClick={() => { close(); o.run() }}>{o.action}</button></>}><p>{o.body}</p></Modal>
 }
-function Labels({ tabIds }: { tabIds?: string[] }) {
-  const s = useUI(), [name, setName] = useState(''), [color, setColor] = useState('blue'), [edit, setEdit] = useState<Label | null>(null)
-  const tabs = s.state.tabs.filter((t) => tabIds?.includes(t.id))
+function Choose({ o }: { o: Extract<Overlay, { kind: 'choose' }> }) {
+  return <Modal title={o.title} foot={<><button data-autofocus onClick={close}>Cancel</button><span className="spring" />{o.options.map((x) => <button key={x.label} className={x.danger ? 'danger' : 'primary'} onClick={() => { close(); x.run() }}>{x.label}</button>)}</>}><p>{o.body}</p></Modal>
+}
+function LabelPicker({ tabIds }: { tabIds: string[] }) {
+  const s = useUI(), tabs = s.state.tabs.filter((t) => tabIds.includes(t.id))
+  return <Modal title={`Labels for ${tabs.length === 1 ? nameOf(tabs[0]!, s) : `${tabs.length} tabs`}`}><LabelChooser tabIds={tabIds} autoFocus /></Modal>
+}
+function IconFor({ tabIds }: { tabIds: string[] }) {
+  const s = useUI(), tabs = s.state.tabs.filter((t) => tabIds.includes(t.id)), first = tabs[0]
+  return <Modal title={`Icon for ${tabs.length === 1 ? nameOf(tabs[0]!, s) : `${tabs.length} tabs`}`}><IconPicker value={first?.icon ?? null} color={first?.color} onPick={(icon) => void op({ op: 'tab.update', ids: tabIds, patch: { icon } })} /></Modal>
+}
+function Labels() {
+  const s = useUI(), [name, setName] = useState(''), [group, setGroup] = useState('General'), [edit, setEdit] = useState<Label | null>(null), groups = labelGroups(s.state), st = s.state.settings
   const add = () => {
-    const n = name.trim()
-    if (!n) return
-    const have = s.state.labels.find((l) => l.name.toLowerCase() === n.toLowerCase()), l = have ?? { id: uid(), name: n, color }
-    void op(...(have ? [] : [{ op: 'label.save' as const, label: l }]), ...(tabs.length ? [{ op: 'tab.label' as const, ids: tabs.map((t) => t.id), labelId: l.id, on: true }] : []))
-    setName('')
+    const t = splitIcon(name)
+    if (!t.name) return
+    const l: Label = { id: uid(), name: t.name, icon: t.icon, color: 'blue', group: group.trim() || 'General' }
+    void op({ op: 'label.save', label: l }); setName(''); setEdit(l)
   }
+  const save = () => { if (edit?.name.trim()) void op({ op: 'label.save', label: edit }); setEdit(null) }
   return (
-    <Modal title={tabs.length ? `Labels for ${tabs.length === 1 ? nameOf(tabs[0]!, s) : `${tabs.length} tabs`}` : 'Labels'}>
-      <div className="row"><input placeholder="New label" aria-label="New label name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} /><button onClick={add} disabled={!name.trim()}>{tabs.length ? 'Create and add' : 'Create'}</button></div>
-      <Swatches value={color} allowNone={false} onPick={(c) => setColor(c!)} />
-      <div className="list tall">{s.state.labels.map((l) => {
-        const on = tabs.length > 0 && tabs.every((t) => t.labelIds.includes(l.id)), used = s.state.tabs.filter((t) => t.labelIds.includes(l.id)).length
-        return edit?.id === l.id ? (
-          <div key={l.id} className="edit">
-            <input aria-label="Label name" value={edit.name} autoFocus onChange={(e) => setEdit({ ...edit, name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { void op({ op: 'label.save', label: edit }); setEdit(null) } }} />
-            <Swatches value={edit.color} allowNone={false} onPick={(c) => setEdit({ ...edit, color: c! })} />
-            <div className="row">
-              <button onClick={() => { void op({ op: 'label.save', label: edit }); setEdit(null) }}>Save</button><button onClick={() => setEdit(null)}>Cancel</button>
-              {s.state.labels.length > 1 && <select aria-label="Merge into" value="" onChange={(e) => { if (e.target.value) { void op({ op: 'label.merge', from: l.id, into: e.target.value }); setEdit(null) } }}><option value="">Merge into…</option>{s.state.labels.filter((x) => x.id !== l.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
-              <button className="danger" onClick={() => set({ overlay: { kind: 'confirm', title: `Delete label "${l.name}"?`, body: `It will be removed from ${used} tab${used === 1 ? '' : 's'}.`, action: 'Delete label', run: () => void op({ op: 'label.delete', id: l.id }) } })}>Delete</button>
+    <Modal title="Labels" wide foot={<><button onClick={() => void op({ op: 'label.defaults' })}>Restore starter labels</button><span className="spring" /></>}>
+      <div className="row"><input placeholder="New label, for example 🦊 Fox" aria-label="New label name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} /><input className="gname" aria-label="Label group" list="lgroups" value={group} maxLength={40} onChange={(e) => setGroup(e.target.value)} /><datalist id="lgroups">{groups.map((g) => <option key={g} value={g} />)}</datalist><button onClick={add} disabled={!splitIcon(name).name}>Create</button></div>
+      <div className="list tall">{groups.map((g) => <section key={g} className="lgroup" aria-label={g}>
+        <header><h5>{g}</h5><Toggle on={st.exclusiveGroups.includes(g)} label="One at a time" onChange={(on) => void op({ op: 'settings', patch: { exclusiveGroups: on ? [...st.exclusiveGroups, g] : st.exclusiveGroups.filter((x) => x !== g) } })} /></header>
+        {s.state.labels.filter((l) => l.group === g).map((l, i, mine) => {
+          const used = s.state.tabs.filter((t) => t.labelIds.includes(l.id)).length
+          return edit?.id === l.id ? (
+            <div key={l.id} className="edit">
+              <div className="row"><input aria-label="Label name" value={edit.name} autoFocus maxLength={60} onChange={(e) => setEdit({ ...edit, name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') save() }} /><input className="gname" aria-label="Group of this label" list="lgroups" value={edit.group} maxLength={40} onChange={(e) => setEdit({ ...edit, group: e.target.value })} /></div>
+              <Swatches value={edit.color} allowNone={false} onPick={(c) => setEdit({ ...edit, color: c! })} />
+              <IconPicker value={edit.icon} color={edit.color} onPick={(icon) => setEdit({ ...edit, icon })} label="Label icon" />
+              <div className="row">
+                <button className="primary" disabled={!edit.name.trim()} onClick={save}>Save</button><button onClick={() => setEdit(null)}>Cancel</button><span className="spring" />
+                <select aria-label="Merge into" value="" onChange={(e) => { if (e.target.value) { void op({ op: 'label.merge', from: l.id, into: e.target.value }); setEdit(null) } }}><option value="">Merge into…</option>{s.state.labels.filter((x) => x.id !== l.id).map((x) => <option key={x.id} value={x.id}>{labelTitle(x)}</option>)}</select>
+                <button className="danger" onClick={() => set({ overlay: { kind: 'confirm', title: `Delete label "${l.name}"?`, body: `It will be removed from ${used} tab${used === 1 ? '' : 's'}.`, action: 'Delete label', run: () => { void op({ op: 'label.delete', id: l.id }); setTimeout(() => set({ overlay: { kind: 'labels' } }), 60) } } })}>Delete</button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <div key={l.id} className="labrow">
-            {tabs.length > 0 ? <label><input type="checkbox" checked={on} onChange={() => void op({ op: 'tab.label', ids: tabs.map((t) => t.id), labelId: l.id, on: !on })} /><span className="lab" style={{ ['--lc' as string]: hex(l.color) }}>{l.name}</span></label> : <span className="lab" style={{ ['--lc' as string]: hex(l.color) }}>{l.name}</span>}
-            <span className="sub">{used} tab{used === 1 ? '' : 's'}</span><button className="mini" onClick={() => setEdit(l)}>Edit</button>
-          </div>
-        )
-      })}{!s.state.labels.length && <p className="hint">Labels are shared by all tabs. Use them to filter the tab bar and group the agents list.</p>}</div>
+          ) : (
+            <div key={l.id} className="labrow"><LabelPill l={l} only="full" /><span className="sub">{used ? `${used} tab${used === 1 ? '' : 's'}` : ''}</span>
+              <button className="ib sm up" aria-label={`Move ${l.name} up`} disabled={i === 0} onClick={() => void op({ op: 'label.move', id: l.id, before: mine[i - 1]!.id })}><Icon n="down" size={13} /></button>
+              <button className="ib sm" aria-label={`Move ${l.name} down`} disabled={i === mine.length - 1} onClick={() => void op({ op: 'label.move', id: mine[i + 1]!.id, before: l.id })}><Icon n="down" size={13} /></button>
+              <button className="mini" aria-label={`Edit ${l.name}`} onClick={() => setEdit(l)}>Edit</button></div>
+          )
+        })}
+      </section>)}{!groups.length && <p className="hint">No labels. Create one above, or restore the starter set.</p>}</div>
     </Modal>
   )
 }
@@ -184,7 +198,9 @@ export function Overlays() {
     case 'palette': return <Palette />
     case 'inbox': return <Inbox />
     case 'confirm': return <Confirm o={o} />
-    case 'labels': return <Labels tabIds={o.tabIds} />
+    case 'labels': return o.tabIds?.length ? <LabelPicker tabIds={o.tabIds} /> : <Labels />
+    case 'choose': return <Choose o={o} />
+    case 'icon': return <IconFor tabIds={o.tabIds} />
     case 'resume': return <Resume />
     case 'queue': return <Queue tabId={o.tabId} />
     case 'broadcast': return <Broadcast tabIds={o.tabIds} />

@@ -1,6 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, shell, systemPreferences, Tray, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, screen, shell, systemPreferences, Tray, type MenuItemConstructorOptions } from 'electron'
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { DaemonClient } from '../shared/client'
@@ -64,9 +64,11 @@ async function ensureDaemon(): Promise<DaemonClient> {
   child.unref()
   for (let i = 0; i < 100; i++) {
     await new Promise((r) => setTimeout(r, 100))
-    try { return await tryOnce() } catch { /* not up yet */ }
+    try { return await tryOnce() } catch { if (existsSync(join(dataDir(), 'startup-error.txt')) && i > 5) break }
   }
-  throw new Error('The background service did not start. See daemon-crash.log.')
+  let why = ''
+  try { why = readFileSync(join(dataDir(), 'startup-error.txt'), 'utf8') } catch { /* no reason given */ }
+  throw new Error(why ? `${why}\n\nNothing was changed. Your data is in ${dataDir()}.` : 'The background service did not start. See daemon-crash.log.')
 }
 async function connectDaemon() {
   const c = await ensureDaemon()
@@ -176,9 +178,21 @@ function showWindow() {
   win!.show(); win!.focus()
 }
 const safeUrl = (u: string) => { try { return ['http:', 'https:'].includes(new URL(u).protocol) } catch { return false } }
+const placeFile = () => join(dataDir(), 'window.json')
+function windowPlace(): Partial<Electron.Rectangle> {
+  try {
+    const r = JSON.parse(readFileSync(placeFile(), 'utf8')) as Electron.Rectangle
+    // Only if it would still be on a screen.
+    const d = screen.getDisplayMatching(r).workArea
+    const seen = Math.min(r.x + r.width, d.x + d.width) - Math.max(r.x, d.x) > 200 && r.y >= d.y - 20 && r.y < d.y + d.height - 100
+    return seen && [r.x, r.y, r.width, r.height].every(Number.isFinite) ? r : {}
+  } catch { return {} }
+}
+function savePlace() { if (win && !win.isDestroyed() && !win.isMinimized() && !win.isFullScreen()) try { writeFileSync(placeFile(), JSON.stringify(win.getBounds())) } catch { /* cosmetic */ } }
 function createWindow() {
+  const place = windowPlace()
   win = new BrowserWindow({
-    width: 1400, height: 880, minWidth: 820, minHeight: 480, titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 },
+    width: 1400, height: 880, ...place, minWidth: 820, minHeight: 480, titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 },
     vibrancy: 'sidebar', backgroundColor: '#00000000', show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false }
   })
@@ -187,6 +201,8 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_w, p, cb) => cb(p === 'clipboard-sanitized-write'))
   for (const e of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'] as const) win.on(e as 'focus', () => { reportViewing(); send('window', { focused: !!win?.isFocused() }) })
+  for (const e of ['resized', 'moved'] as const) win.on(e as 'resized', savePlace)
+  win.on('close', savePlace)
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win?.hide() } })
   win.on('closed', () => { win = null })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -210,6 +226,8 @@ handle('pickFolder', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: homedir() })
   return r.canceled ? null : r.filePaths[0]
 })
+handle('saveDialog', async (name: string) => { const r = await dialog.showSaveDialog(win!, { defaultPath: join(homedir(), 'Documents', name.replace(/[^\w.-]/g, '')), filters: [{ name: 'AgentManager export', extensions: ['agentmanager'] }] }); return r.canceled ? null : r.filePath })
+handle('openDialog', async () => { const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'AgentManager export', extensions: ['agentmanager'] }] }); return r.canceled ? null : r.filePaths[0] })
 handle('openUrl', (u: string) => { if (safeUrl(u)) void shell.openExternal(u) })
 handle('openFile', (p: string, cwd: string) => {
   const full = p.startsWith('~/') ? join(homedir(), p.slice(2)) : isAbsolute(p) ? p : resolve(cwd, p)
@@ -251,7 +269,7 @@ function buildMenu() {
   const cmd = (label: string, id: string): MenuItemConstructorOptions => ({ label, click: () => { showWindow(); send('command', { id }) } })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'AgentManager', submenu: [{ role: 'about' }, { type: 'separator' }, cmd('Settings…', 'settings'), { label: 'Check for Updates…', click: () => { showWindow(); send('command', { id: 'updates' }) } }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { label: 'Quit (agents keep running)', accelerator: 'Cmd+Q', click: () => app.quit() }] },
-    { label: 'File', submenu: [cmd('New task', 'compose'), cmd('New blank Claude tab', 'tab.claude'), cmd('New terminal tab', 'tab.new'), cmd('Open folder as space…', 'space.new'), { type: 'separator' }, cmd('Close pane', 'pane.close')] },
+    { label: 'File', submenu: [cmd('New tab', 'tab.new'), cmd('New tab running Claude', 'tab.claude'), cmd('Reopen closed tab', 'tab.reopen'), cmd('Start Claude with a prompt…', 'compose'), cmd('Open folder as space…', 'space.new'), { type: 'separator' }, cmd('Close pane', 'pane.close')] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }, { label: 'Hide window', accelerator: 'Cmd+Shift+W', click: () => win?.hide() }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] }
   ]))
@@ -259,7 +277,14 @@ function buildMenu() {
 
 app.on('second-instance', showWindow)
 app.on('activate', showWindow)
-app.on('before-quit', () => { quitting = true; client?.close() })
+app.on('before-quit', () => {
+  quitting = true
+  savePlace()
+  client?.close()
+  // Everything is already saved by the service, so a page that is slow to close must not hold up quitting.
+  setTimeout(() => { if (win && !win.isDestroyed()) win.destroy() }, 1500)
+  setTimeout(() => app.exit(0), 3000)
+})
 app.on('window-all-closed', () => {})
 nativeTheme.on('updated', () => { void client?.call('appearance', { dark: isDark() }).catch(() => {}); send('dark', isDark()) })
 void app.whenReady().then(async () => {

@@ -8,16 +8,24 @@ import { agents, compose, foldSpace, goSpace, goTab, goTerminal, guard, leadPane
 import { hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, useNow } from './bits'
 import { Icon, IconButton, Kbd } from './icons'
+import { labelTitle, Mark } from './marks'
 import { MIME_GROUP, MIME_TAB, TabItem, TabList, type Drop } from './TabItem'
 
 export const keyFor = (id: string) => { const c = COMMANDS.find((x) => x.id === id); return c ? pretty(keyOf(c)) : '' }
 
+const newIn = (sp: Space) => { goSpace(sp.id); void newTab('shell', { cwd: sp.path, groupId: null }) }
+export const newMenu = (): MenuItem[] => [
+  { label: 'New tab', icon: 'terminal', key: keyFor('tab.new'), run: () => void newTab('shell') },
+  { label: 'New tab running Claude', icon: 'spark', key: keyFor('tab.claude'), run: () => void newTab('claude') },
+  { label: 'Start Claude with a prompt…', icon: 'send', key: keyFor('compose'), run: () => compose() }
+]
 function spaceMenu(sp: Space): MenuItem[] {
   const mine = ui().state.tabs.filter((t) => t.spaceId === sp.id)
   const busy = mine.filter((t) => ['working', 'blocked'].includes(statusOf(t))).length
   return [
-    { label: 'New task', icon: 'spark', run: () => compose(sp.id) },
-    { label: 'New terminal', icon: 'terminal', run: () => { goSpace(sp.id); void newTab('shell', { cwd: sp.path }) } },
+    { label: 'New tab', icon: 'terminal', run: () => newIn(sp) },
+    { label: 'New tab running Claude', icon: 'spark', run: () => { goSpace(sp.id); void newTab('claude', { cwd: sp.path, groupId: null }) } },
+    { label: 'Start Claude with a prompt…', icon: 'send', run: () => compose(sp.id) },
     { label: 'New git worktree…', icon: 'branch', run: () => set({ overlay: { kind: 'worktree', spaceId: sp.id } }) },
     {},
     { label: 'Rename', icon: 'edit', run: () => set({ editing: `space:${sp.id}` }) },
@@ -37,7 +45,7 @@ function Waiting() {
     <section className={`waiting ${asks.length ? 'hot' : ''}`} aria-label="Waiting for you">
       <button className="whead" onClick={() => set({ overlay: { kind: 'inbox' } })}><span>{asks.length ? 'Needs you' : 'Finished'}</span><span className="count">{asks.length || done}</span><Kbd k={keyFor('attention')} /></button>
       {asks.slice(0, 3).map((a) => <button key={a.id} className="wrow" onClick={() => goTerminal(a.id)}>
-        <StatusIcon s={a.rt.status} size={14} /><span className="col"><span className="name">{nameOf(a.tab, s)}</span><span className="sub">{reasonOf(a.rt)}</span></span><span className="time">{dur(now - a.rt.since)}</span>
+        <StatusIcon s={a.rt.status} size={14} /><span className="col"><span className="name"><Mark icon={a.tab.icon} color={a.tab.color} size={14} />{nameOf(a.tab, s)}</span><span className="sub">{reasonOf(a.rt)}</span></span><span className="time">{dur(now - a.rt.since)}</span>
       </button>)}
       {asks.length > 3 && <button className="wmore" onClick={() => set({ overlay: { kind: 'inbox' } })}>{asks.length - 3} more</button>}
       {asks.length > 0 && done > 0 && <button className="wmore" onClick={() => set({ overlay: { kind: 'inbox' } })}><StatusIcon s="done" size={12} />{done} finished</button>}
@@ -67,7 +75,7 @@ function SpaceSection({ sp, i, dropAt, setDropAt }: { sp: Space; i: number; drop
         {!!g?.dirty && <span className="dirty" title={`${g.dirty} changed files`}>{g.dirty}</span>}
         {shut && status !== 'none' && <StatusIcon s={status} size={12} />}
         <span className="sacts">
-          <button className="ib sm" aria-label={`New task in ${spaceName(sp)}`} onClick={(e) => { e.stopPropagation(); compose(sp.id) }} onContextMenu={(e) => openMenu(e, spaceMenu(sp).slice(0, 3))}><Icon n="plus" size={14} /></button>
+          <button className="ib sm" aria-label={`New tab in ${spaceName(sp)}`} onClick={(e) => { e.stopPropagation(); newIn(sp) }} onContextMenu={(e) => openMenu(e, spaceMenu(sp).slice(0, 4))}><Icon n="plus" size={14} /></button>
           {!top && <button className={`ib sm twist ${shut ? '' : 'open'}`} aria-label={shut ? `Expand ${spaceName(sp)}` : `Collapse ${spaceName(sp)}`} onClick={(e) => { e.stopPropagation(); foldSpace(sp.id) }}><Icon n="chevron" size={12} /></button>}
         </span>
       </div>
@@ -91,19 +99,19 @@ export function Sidebar() {
   const pinnedFirst = (a: Tab, b: Tab) => { const p = (t: Tab) => Number(leaves(t.root).some((l) => s.state.terminals[l.terminalId]?.pinned)); return p(b) - p(a) || urgency(statusOf(a, s.runtime)) - urgency(statusOf(b, s.runtime)) || (leadPane(a, s.runtime)?.since ?? 0) - (leadPane(b, s.runtime)?.since ?? 0) }
   const agentTabs = [...new Map(agents(s).map((a) => [a.tab.id, a.tab])).values()].filter((t) => !t.settled && (!s.labelFilter.length || s.labelFilter.some((l) => t.labelIds.includes(l)))).sort(pinnedFirst)
   const byUrgency = (Object.keys(HEADS) as (keyof typeof HEADS)[]).map((k): [string, Tab[]] => [HEADS[k], agentTabs.filter((t) => statusOf(t, s.runtime) === k)])
-  const byLabel: [string, Tab[]][] = [...s.state.labels.map((l): [string, Tab[]] => [l.name, agentTabs.filter((t) => t.labelIds.includes(l.id))]), ['No label', agentTabs.filter((t) => !t.labelIds.length)]]
+  const byLabel: [string, Tab[]][] = [...s.state.labels.map((l): [string, Tab[]] => [labelTitle(l), agentTabs.filter((t) => t.labelIds.includes(l.id))]), ['No label', agentTabs.filter((t) => !t.labelIds.length)]]
   const meter = Object.values(s.runtime).filter((r) => r.meter.fiveHourPct !== undefined).sort((a, b) => b.since - a.since)[0]?.meter
   const flat = s.view === 'urgency' ? byUrgency : byLabel
   return (
     <aside className="sidebar" style={{ width: s.sidebarWidth }}>
       <div className="stop"><span className="spring" /><IconButton n="sidebar" label="Hide sidebar" hint={keyFor('sidebar')} onClick={() => set({ sidebar: false })} /></div>
       <button className="searchbar" onClick={() => set({ overlay: { kind: 'palette' } })}><Icon n="search" size={14} /><span>Search or run a command</span><Kbd k={keyFor('palette')} /></button>
-      <button className={`newtask ${s.compose ? 'on' : ''}`} onClick={() => s.spaceId ? compose() : void openSpace()}><Icon n="spark" size={15} /><span>New task</span><Kbd k={keyFor('compose')} /></button>
+      <button className="newtask" onClick={() => void newTab('shell')} onContextMenu={(e) => openMenu(e, newMenu())}><Icon n="plus" size={15} /><span>New tab</span><Kbd k={keyFor('tab.new')} /></button>
       <Waiting />
       <div className="lhead">
         <span>{{ space: 'Spaces', urgency: 'By urgency', label: 'By label' }[s.view]}</span><span className="spring" />
-        {s.state.labels.length > 0 && <IconButton n="filter" label="Filter by label" on={s.labelFilter.length > 0} onClick={(e) => openMenu(e, [
-          ...s.state.labels.map((l): MenuItem => ({ label: l.name, checked: s.labelFilter.includes(l.id), run: () => set({ labelFilter: s.labelFilter.includes(l.id) ? s.labelFilter.filter((x) => x !== l.id) : [...s.labelFilter, l.id] }) })),
+        {s.state.tabs.some((t) => t.labelIds.length > 0) && <IconButton n="filter" label="Filter by label" on={s.labelFilter.length > 0} onClick={(e) => openMenu(e, [
+          ...s.state.labels.filter((l) => s.labelFilter.includes(l.id) || s.state.tabs.some((t) => t.labelIds.includes(l.id))).map((l): MenuItem => ({ label: labelTitle(l), checked: s.labelFilter.includes(l.id), run: () => set({ labelFilter: s.labelFilter.includes(l.id) ? s.labelFilter.filter((x) => x !== l.id) : [...s.labelFilter, l.id] }) })),
           {}, { label: 'Show all tabs', disabled: !s.labelFilter.length, run: () => set({ labelFilter: [] }) }, { label: 'Manage labels…', icon: 'tag', run: () => set({ overlay: { kind: 'labels' } }) }])} />}
         <IconButton n="view" label="Arrange list" onClick={(e) => openMenu(e, (['space', 'urgency', 'label'] as const).map((v) => ({ label: { space: 'By space', urgency: 'By urgency', label: 'By label' }[v], checked: s.view === v, run: () => set({ view: v }) })))} />
         <IconButton n="folder" label="Open folder as space" hint={keyFor('space.new')} onClick={() => void openSpace()} />

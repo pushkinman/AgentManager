@@ -7,7 +7,12 @@ export const PALETTE = ['slate', 'red', 'orange', 'amber', 'green', 'teal', 'blu
 export const Color = z.string().regex(/^([a-z]+|#[0-9a-fA-F]{6})$/)
 export type Color = z.infer<typeof Color>
 
-export const Label = z.object({ id: z.string(), name: z.string(), color: Color })
+export const Label = z.object({
+  id: z.string(), name: z.string(), color: Color,
+  /** One emoji, or `sym:<id>`. */
+  icon: z.string().max(40).nullable().default(null),
+  group: z.string().max(40).default('General')
+})
 export type Label = z.infer<typeof Label>
 
 export type PaneNode =
@@ -29,6 +34,7 @@ export const Tab = z.object({
   /** null means "follow the automatic title". */
   name: z.string().nullable().default(null),
   color: Color.nullable().default(null),
+  icon: z.string().max(40).nullable().default(null),
   labelIds: z.array(z.string()).default([]),
   pinned: z.boolean().default(false),
   muted: z.boolean().default(false),
@@ -70,9 +76,18 @@ export const TerminalMeta = z.object({
   launch: ClaudeLaunch.default({}),
   name: z.string().nullable().default(null),
   sessionId: z.string().nullable().default(null),
+  /** Conversations this terminal had before the current one, newest last. */
+  past: z.array(z.object({ id: z.string(), at: z.number() })).default([]),
   pinned: z.boolean().default(false)
 })
 export type TerminalMeta = z.infer<typeof TerminalMeta>
+
+export const ClosedTab = z.object({
+  id: z.string(), at: z.number(), spacePath: z.string(), spaceName: z.string().nullable().default(null), spaceColor: Color.default('slate'),
+  groupName: z.string().nullable().default(null), groupColor: Color.nullable().default(null),
+  tab: Tab, terminals: z.record(z.string(), TerminalMeta)
+})
+export type ClosedTab = z.infer<typeof ClosedTab>
 
 export const Profile = z.object({
   id: z.string(), name: z.string(), model: z.string().default(''),
@@ -111,6 +126,14 @@ export const Settings = z.object({
     exited: Channels.prefault({ sound: false })
   }).prefault({}),
   worktreeDir: z.string().default('~/.agentmanager/worktrees'),
+  /** Keep copies of Claude conversations, which Claude Code deletes after 30 days by default. */
+  archive: z.boolean().default(true),
+  /** Show a terminal's earlier output again after the background service restarts. */
+  restoreScreens: z.boolean().default(true),
+  /** Extra folder, such as one in iCloud Drive, that also receives backups. */
+  backupDir: z.string().default(''),
+  /** Label groups where picking one replaces the others, such as a pull request's status. */
+  exclusiveGroups: z.array(z.string()).default(['Pull requests']),
   keys: z.record(z.string(), z.string()).default({})
 })
 export type Settings = z.infer<typeof Settings>
@@ -122,6 +145,14 @@ export const State = z.object({
   tabs: z.array(Tab).default([]),
   terminals: z.record(z.string(), TerminalMeta).default({}),
   labels: z.array(Label).default([]),
+  labelsSeeded: z.boolean().default(false),
+  schema: z.number().default(2),
+  /** Recently closed tabs, newest first. */
+  closed: z.array(ClosedTab).default([]),
+  /** View choices: sidebar, density, which tab is showing. */
+  ui: z.record(z.string(), z.unknown()).default({}),
+  savedBy: z.string().default(''),
+  deviceId: z.string().default(''),
   profiles: z.array(Profile).default([]),
   snippets: z.array(Snippet).default([]),
   settings: Settings.prefault({})
@@ -149,6 +180,7 @@ export interface Runtime {
   stopAt: number | null; idleAt: number | null
 }
 
+export interface Health { savedAt: number | null; error: string | null; notes: string[] }
 export interface GitInfo { branch: string | null; dirty: number; isRepo: boolean }
 export interface Attention {
   terminalId: string; trigger: Trigger; at: number; detail: string; turnMs: number | null; reminder?: boolean

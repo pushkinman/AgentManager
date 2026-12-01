@@ -167,13 +167,124 @@ describe('agents', () => {
   })
 })
 
+describe('nothing is left running', () => {
+  const running = () => spawnSync('/usr/bin/pgrep', ['-f', home + '/bin/(claude|stubborn)'], { encoding: 'utf8' }).stdout.trim()
+  const typed = async (cmd: string) => {
+    const r = await c.call('tab.create', { spaceId: await space(), kind: 'shell' })
+    await new Promise((x) => setTimeout(x, 400))
+    await c.call('write', { id: r.terminalId, data: cmd + '\r' })
+    await until(() => running() !== '')
+    await new Promise((x) => setTimeout(x, 400))
+    return r
+  }
+  it('after closing a tab where claude was typed', async () => {
+    const r = await typed('claude')
+    await c.call('tab.close', { ids: [r.tabId] })
+    await until(() => running() === '', 5000)
+  })
+  it('after stopping the service', async () => {
+    await typed('claude')
+    await d.stop()
+    expect(running()).toBe('')
+  })
+  it('even when the foreground program ignores hang-up and terminate', async () => {
+    writeFileSync(join(home, 'bin/stubborn'), '#!/bin/sh\ntrap "" HUP TERM INT\nwhile :; do sleep 1; done\n', { mode: 0o755 })
+    const r = await typed('stubborn')
+    await c.call('tab.close', { ids: [r.tabId] })
+    await until(() => running() === '', 6000)
+    await typed('stubborn')
+    await d.stop()
+    expect(running()).toBe('')
+  })
+  it('ordinary background jobs end with the tab; nohup jobs are yours to keep', async () => {
+    const r = await c.call('tab.create', { spaceId: await space(), kind: 'shell' }), up = (n: string) => spawnSync('/usr/bin/pgrep', ['-f', `sleep ${n}`]).status === 0
+    await new Promise((x) => setTimeout(x, 400))
+    await c.call('write', { id: r.terminalId, data: 'sleep 47.11 &\rnohup sleep 47.31 >/dev/null 2>&1 &\r' })
+    try {
+      await until(() => up('47.11') && up('47.31'))
+      await c.call('tab.close', { ids: [r.tabId] })
+      await until(() => !up('47.11'), 4000)
+      await new Promise((x) => setTimeout(x, 2000))
+      expect(up('47.31')).toBe(true)
+    } finally { spawnSync('/usr/bin/pkill', ['-f', 'sleep 47.[13]1']) }
+  })
+  it('state is saved and a second stop is harmless', async () => {
+    const r = await typed('claude')
+    await c.call('op', { ops: [{ op: 'tab.rename', id: r.tabId, name: 'kept' }] })
+    await Promise.all([d.stop(), d.stop()])
+    expect(JSON.parse(readFileSync(join(home, 'data/state.json'), 'utf8')).tabs[0].name).toBe('kept')
+  })
+})
+describe('claude typed in a terminal', () => {
+  const shell = async () => { const r = await c.call('tab.create', { spaceId: await space(), kind: 'shell' }); await new Promise((x) => setTimeout(x, 400)); return r.terminalId }
+  const type = (id: string, s: string) => c.call('write', { id, data: s + '\r' })
+  const flat = async (id: string) => (await text(id)).replace(/\n/g, '')
+  it('reports details and session, then resumes after a restart', async () => {
+    const id = await shell()
+    await type(id, 'claude --model haiku')
+    await until(() => rt(id).status === 'idle')
+    await c.call('send', { id, text: 'hello' })
+    await until(() => attn.length === 1)
+    expect(attn[0]).toMatchObject({ trigger: 'done', detail: 'Finished: hello' })
+    await until(() => rt(id).meter.costUsd === 1.25)
+    const sid = d.store.state.terminals[id]!.sessionId!
+    c.close(); await d.stop(); await boot()
+    await until(async () => d.terms.has(id) && (await flat(id)).includes(`"--resume","${sid}"`))
+    // Leaving Claude falls back to a shell that still knows the function.
+    await until(() => rt(id).status === 'idle')
+    await type(id, '\x03'); await until(() => d.store.state.terminals[id]!.kind === 'shell')
+    await new Promise((x) => setTimeout(x, 500)); await type(id, 'whence -w claude')
+    await until(async () => (await flat(id)).includes('claude: function'))
+  })
+  it('loads your zsh files, history and ZDOTDIR exactly as a normal shell does', async () => {
+    writeFileSync(join(home, '.zshenv'), 'export E1=env\n'); writeFileSync(join(home, '.zprofile'), `export PATH="${home}/bin:$PATH"\nexport E2=prof\n`)
+    writeFileSync(join(home, '.zshrc'), 'PS1="$ "\nalias hi="echo aliased"\nE3=rc$ZDOTDIR\n'); writeFileSync(join(home, '.zlogin'), 'E4=login\n')
+    const id = await shell()
+    await type(id, 'print -r -- "<$E1 $E2 $E3 $E4 z=${ZDOTDIR-unset} h=$HISTFILE>"; hi')
+    await until(async () => (await flat(id)).includes(`<env prof rc${home} login z=unset h=${home}/.zsh_history>`))
+    await until(async () => (await text(id)).split('\n').includes('aliased'))
+  })
+  it('respects a custom ZDOTDIR', async () => {
+    mkdirSync(join(home, 'zd')); writeFileSync(join(home, '.zshenv'), `export ZDOTDIR=${home}/zd\n`); writeFileSync(join(home, 'zd/.zshrc'), 'PS1="$ "\nCUSTOM=yes\n')
+    const id = await shell()
+    await type(id, 'print -r -- "<$CUSTOM h=$HISTFILE $+functions[claude]>"')
+    await until(async () => (await flat(id)).includes(`<yes h=${home}/zd/.zsh_history 1>`))
+  })
+  it('leaves subcommands, explicit settings, print mode and your own function alone', async () => {
+    writeFileSync(join(home, 'bin/claude'), '#!/bin/sh\necho "ARGS[$*]"\n')
+    const id = await shell()
+    await type(id, 'claude mcp list; claude -p hi; claude --settings mine x; claude --version; claude update; claude "fix mcp" -- --help')
+    await until(async () => (await flat(id)).includes('fix mcp -- --help]'))
+    const out = (await flat(id))
+    for (const a of ['ARGS[mcp list]', 'ARGS[-p hi]', 'ARGS[--settings mine x]', 'ARGS[--version]', 'ARGS[update]']) expect(out).toContain(a)
+    expect(out).toMatch(/ARGS\[--settings \S*claude-settings\.json fix mcp -- --help\]/)
+    writeFileSync(join(home, '.zshrc'), 'PS1="$ "\nclaude() { echo MINE "$@"; }\n')
+    const id2 = await shell()
+    await type(id2, 'claude hello')
+    await until(async () => (await flat(id2)).includes('MINE hello'))
+  })
+  it('passes exit codes and works when the settings file is missing', async () => {
+    writeFileSync(join(home, 'bin/claude'), '#!/bin/sh\necho "ARGS[$*]"\nexit 7\n')
+    const id = await shell()
+    await type(id, 'rm -f "$AM_CLAUDE_SETTINGS"; claude hi; echo "code=$?"')
+    await until(async () => (await flat(id)).includes('code=7'))
+    expect(await flat(id)).toContain('ARGS[hi]')
+  })
+})
+it('starter labels are added once and stay deleted after a restart', async () => {
+  expect(d.store.state.labels).toHaveLength(23)
+  await c.call('op', { ops: [{ op: 'label.delete', id: d.store.state.labels[0]!.id }] })
+  c.close(); await d.stop(); await boot()
+  expect(d.store.state.labels).toHaveLength(22)
+})
+
 describe('persistence', () => {
   it('restores layout, names, groups and labels, and resumes Claude without repeating the prompt', async () => {
     const s = await space(), a = await claude(s, 'first job'), b = await c.call('tab.create', { spaceId: s, kind: 'shell' })
     await until(() => rt(a.terminalId).status === 'done')
     const sid = d.store.state.terminals[a.terminalId]!.sessionId!
     await c.call('op', { ops: [
-      { op: 'tab.rename', id: a.tabId, name: 'Mine' }, { op: 'label.save', label: { id: 'l', name: 'urgent', color: 'red' } },
+      { op: 'tab.rename', id: a.tabId, name: 'Mine' }, { op: 'label.save', label: { id: 'l', name: 'urgent', color: 'red', icon: '🔥', group: 'General' } },
       { op: 'tab.label', ids: [a.tabId], labelId: 'l', on: true }, { op: 'tab.update', ids: [b.tabId], patch: { color: '#123456' } },
       { op: 'group.create', id: 'g', tabIds: [a.tabId, b.tabId], name: 'Grp' }
     ] })

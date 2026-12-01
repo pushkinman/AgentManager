@@ -1,10 +1,11 @@
 import { leaves, spaceName } from '@shared/tabOps'
 import { runCommand } from '../stores/commands'
-import { activeLeaf, activeTab, compose, nameOf, needsAttention, set, statusOf, useUI, visibleTabs } from '../stores/store'
+import { activeLeaf, activeTab, nameOf, needsAttention, newTab, set, statusOf, useUI, visibleTabs } from '../stores/store'
 import { hex } from '../themes/colors'
 import { openMenu, Ring, StatusIcon } from './bits'
 import { Icon, IconButton } from './icons'
-import { keyFor } from './Sidebar'
+import { LabelPill, Mark } from './marks'
+import { keyFor, newMenu } from './Sidebar'
 import { TabList, tabMenu } from './TabItem'
 
 export function Toolbar() {
@@ -13,16 +14,16 @@ export function Toolbar() {
   const top = s.tabPos === 'top', wait = needsAttention(s).length
   return (
     <div className={`toolbar ${s.sidebar ? '' : 'nosb'}`}>
-      {!s.sidebar && <><IconButton n="sidebar" label="Show sidebar" hint={keyFor('sidebar')} badge={wait} onClick={() => set({ sidebar: true })} /><IconButton n="spark" label="New task" hint={keyFor('compose')} onClick={() => compose()} /></>}
-      {top ? <div className="strip" role="tablist" aria-label="Tabs" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }}><TabList tabs={visibleTabs(s)} strip /><button className="ib sm" aria-label="New task" onClick={() => compose()}><Icon n="plus" size={14} /></button></div>
+      {!s.sidebar && <><IconButton n="sidebar" label="Show sidebar" hint={keyFor('sidebar')} badge={wait} onClick={() => set({ sidebar: true })} /><IconButton n="plus" label="New tab" hint={keyFor('tab.new')} onClick={() => void newTab('shell')} /></>}
+      {top ? <div className="strip" role="tablist" aria-label="Tabs" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }}><TabList tabs={visibleTabs(s)} strip /><button className="ib sm" aria-label="New tab" onClick={() => void newTab('shell')} onContextMenu={(e) => openMenu(e, newMenu())}><Icon n="plus" size={14} /></button></div>
         : t ? <div className="crumbs">
           <button className="title" data-title aria-label={`Edit tab ${nameOf(t, s)}`} data-tip={`Edit tab  ${keyFor('tab.edit')}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); set({ card: s.card ? null : { tabId: t.id, x: r.left, y: r.bottom + 8 } }) }}>
-            <StatusIcon s={statusOf(t, s.runtime)} size={13} /><b>{nameOf(t, s)}</b><Icon n="down" size={12} />
+            <StatusIcon s={statusOf(t, s.runtime)} size={13} /><Mark icon={t.icon} color={t.color ?? group?.color} size={16} /><b>{nameOf(t, s)}</b><Icon n="down" size={12} />
           </button>
           {group && <span className="crumb"><i className="gdot" style={{ ['--gc' as string]: hex(group.color) }} />{group.name}</span>}
-          {t.labelIds.map((id) => { const l = s.state.labels.find((x) => x.id === id); return l && <span key={id} className="lab" style={{ ['--lc' as string]: hex(l.color) }}>{l.name}</span> })}
+          {t.labelIds.map((id) => { const l = s.state.labels.find((x) => x.id === id); return l && <LabelPill key={id} l={l} /> })}
           {sp && <span className="crumb place">{spaceName(sp)}{g?.branch && <><Icon n="branch" size={12} />{g.branch}</>}</span>}
-        </div> : <div className="crumbs"><b className="plain">{!sp ? '' : 'New task'}</b></div>}
+        </div> : <div className="crumbs"><b className="plain">{!sp ? '' : s.compose ? 'Start Claude' : spaceName(sp)}</b></div>}
       <span className="spring" />
       {t && !top && rt?.app && <div className="meters">
         {rt.meter.model && <span className="m-model">{rt.meter.model}</span>}

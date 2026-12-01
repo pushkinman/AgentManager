@@ -3,13 +3,14 @@ import { createRoot } from 'react-dom/client'
 import '@xterm/xterm/css/xterm.css'
 import './styles.css'
 import { onKey, runCommand } from './stores/commands'
-import { activeTab, start, useUI } from './stores/store'
+import { call } from './api'
+import { activeTab, guard, set, start, useUI } from './stores/store'
 import { ContextMenu } from './components/bits'
 import { Changes } from './components/Changes'
 import { Overlays, Toasts } from './components/Overlays'
 import { Panes } from './components/Panes'
 import { Sidebar } from './components/Sidebar'
-import { Composer, Welcome } from './components/Composer'
+import { Composer, EmptySpace, Welcome } from './components/Composer'
 import { TabCard } from './components/TabCard'
 import { Toolbar } from './components/Toolbar'
 
@@ -23,9 +24,11 @@ function App() {
       {s.sidebar && <Sidebar />}
       <main className={s.sidebar ? '' : 'full'}>
         <Toolbar />
+        {s.health?.error && <div className="banner bad" role="alert">{s.health.error} <button onClick={() => set({ overlay: { kind: 'settings', section: 'Data' } })}>Details</button></div>}
+        {!s.health?.error && !!s.health?.notes.length && <div className="banner" role="status">{s.health.notes[s.health.notes.length - 1]} <button onClick={() => set({ overlay: { kind: 'settings', section: 'Data' } })}>See backups</button><button onClick={() => void guard(call('health.seen', {}))}>OK</button></div>}
         {!s.up && <div className="banner" role="alert">Reconnecting to the background service…</div>}
         <div className="work">
-          {!s.state.spaces.length ? <Welcome /> : tab && !s.compose ? <Panes t={tab} /> : <Composer />}
+          {!s.state.spaces.length ? <Welcome /> : s.compose ? <Composer /> : tab ? <Panes t={tab} /> : <EmptySpace />}
           {s.changes && s.spaceId && !s.compose && <Changes />}
         </div>
       </main>

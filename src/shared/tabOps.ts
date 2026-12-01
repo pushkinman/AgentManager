@@ -1,6 +1,8 @@
 import type { Group, Label, PaneNode, Profile, Runtime, Settings, Snippet, Space, State, Status, Tab } from './model'
 import { rollup } from './status'
 import { PALETTE, Settings as SettingsSchema } from './model'
+import { cleanIcon, DEFAULT_LABELS } from './icons'
+import { keepUnknown } from './keep'
 
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4)
 
@@ -58,7 +60,7 @@ export type Op =
   | { op: 'space.update'; id: string; patch: Partial<Pick<Space, 'color' | 'path'>> }
   | { op: 'space.move'; id: string; to: number }
   | { op: 'tab.rename'; id: string; name: string }
-  | { op: 'tab.update'; ids: string[]; patch: Partial<Pick<Tab, 'color' | 'muted' | 'settled' | 'note' | 'focusedPane' | 'zoomedPane'>> }
+  | { op: 'tab.update'; ids: string[]; patch: Partial<Pick<Tab, 'color' | 'icon' | 'muted' | 'settled' | 'note' | 'focusedPane' | 'zoomedPane'>> }
   | { op: 'tab.pin'; ids: string[]; pinned: boolean }
   | { op: 'tab.move'; ids: string[]; before: string | null; groupId?: string | null }
   | { op: 'tab.space'; ids: string[]; spaceId: string }
@@ -77,10 +79,15 @@ export type Op =
   | { op: 'terminal.pin'; id: string; pinned: boolean }
   | { op: 'label.save'; label: Label }
   | { op: 'label.delete'; id: string }
+  | { op: 'label.move'; id: string; before: string | null }
+  | { op: 'label.defaults' }
+  | { op: 'tab.clearLabels'; ids: string[] }
   | { op: 'label.merge'; from: string; into: string }
   | { op: 'profile.save'; profile: Profile } | { op: 'profile.delete'; id: string }
   | { op: 'snippet.save'; snippet: Snippet } | { op: 'snippet.delete'; id: string }
   | { op: 'settings'; patch: Partial<Settings> }
+  | { op: 'ui'; patch: Record<string, unknown> }
+  | { op: 'closed.forget'; ids: string[] }
 
 const trimName = (n: string) => n.replace(/\s+/g, ' ').trim().slice(0, 80)
 const upsert = <T extends { id: string }>(list: T[], item: T) => {
@@ -102,7 +109,7 @@ export function applyOp(s: State, o: Op): void {
     }
     // An empty name hands the title back to the program.
     case 'tab.rename': { const t = tab(o.id); if (t) t.name = trimName(o.name) || null; break }
-    case 'tab.update': for (const t of tabsOf(o.ids)) Object.assign(t, o.patch); break
+    case 'tab.update': for (const t of tabsOf(o.ids)) Object.assign(t, o.patch, 'icon' in o.patch ? { icon: cleanIcon(o.patch.icon) } : {}); break
     case 'tab.pin':
       for (const t of tabsOf(o.ids)) { t.pinned = o.pinned; if (o.pinned) t.groupId = null }
       break
@@ -132,13 +139,17 @@ export function applyOp(s: State, o: Op): void {
       if (!s.spaces.some((p) => p.id === o.spaceId)) break
       for (const t of tabsOf(o.ids)) if (t.spaceId !== o.spaceId) { t.spaceId = o.spaceId; t.groupId = null }
       break
-    case 'tab.label':
-      if (!s.labels.some((l) => l.id === o.labelId)) break
+    case 'tab.clearLabels': for (const t of tabsOf(o.ids)) t.labelIds = []; break
+    case 'tab.label': {
+      const picked = s.labels.find((l) => l.id === o.labelId)
+      if (!picked) break
+      const rivals = o.on && s.settings.exclusiveGroups.includes(picked.group) ? s.labels.filter((l) => l.group === picked.group).map((l) => l.id) : [o.labelId]
       for (const t of tabsOf(o.ids)) {
-        t.labelIds = t.labelIds.filter((x) => x !== o.labelId)
+        t.labelIds = t.labelIds.filter((x) => !rivals.includes(x))
         if (o.on) t.labelIds.push(o.labelId)
       }
       break
+    }
     case 'tab.queue': { const t = tab(o.id); if (t) t.queue = o.queue.map((q) => q.slice(0, 20000)).slice(0, 50); break }
     case 'group.create': {
       const members = tabsOf(o.tabIds)
@@ -195,13 +206,22 @@ export function applyOp(s: State, o: Op): void {
       t.focusedPane = leaves(t.root)[0]!.id
       t.zoomedPane = null
       s.tabs.splice(s.tabs.indexOf(t) + 1, 0, {
-        id: o.newTabId ?? uid(), spaceId: t.spaceId, groupId: t.groupId, name: null, color: null, labelIds: [], pinned: false,
+        id: o.newTabId ?? uid(), spaceId: t.spaceId, groupId: t.groupId, name: null, color: null, icon: null, labelIds: [], pinned: false,
         muted: false, settled: false, note: '', queue: [], root: { type: 'leaf', ...leaf }, focusedPane: leaf.id, zoomedPane: null, createdAt: Date.now()
       })
       break
     }
     case 'terminal.pin': { const m = s.terminals[o.id]; if (m) m.pinned = o.pinned; break }
-    case 'label.save': { const name = trimName(o.label.name); if (name) upsert(s.labels, { ...o.label, name }); break }
+    case 'label.save': { const name = trimName(o.label.name); if (name && (s.labels.length < 300 || s.labels.some((l) => l.id === o.label.id))) upsert(s.labels, { ...o.label, name, icon: cleanIcon(o.label.icon), group: trimName(o.label.group ?? '').slice(0, 40) || 'General' }); break }
+    case 'label.move': {
+      const l = s.labels.find((x) => x.id === o.id)
+      if (!l || o.before === o.id) break
+      s.labels = s.labels.filter((x) => x !== l)
+      const at = o.before ? s.labels.findIndex((x) => x.id === o.before) : -1
+      s.labels.splice(at < 0 ? s.labels.length : at, 0, l)
+      break
+    }
+    case 'label.defaults': addDefaultLabels(s); break
     case 'label.delete':
       s.labels = s.labels.filter((l) => l.id !== o.id)
       for (const t of s.tabs) t.labelIds = t.labelIds.filter((x) => x !== o.id)
@@ -215,10 +235,19 @@ export function applyOp(s: State, o: Op): void {
     case 'profile.delete': s.profiles = s.profiles.filter((p) => p.id !== o.id); break
     case 'snippet.save': upsert(s.snippets, o.snippet); break
     case 'snippet.delete': s.snippets = s.snippets.filter((p) => p.id !== o.id); break
-    case 'settings': s.settings = SettingsSchema.parse({ ...s.settings, ...o.patch }); break
+    case 'ui': { const n = { ...s.ui, ...o.patch }; if (JSON.stringify(n).length < 200_000) s.ui = n; break }
+    case 'closed.forget': s.closed = s.closed.filter((x) => !o.ids.includes(x.id)); break
+    case 'settings': { const want = { ...s.settings, ...o.patch }, next = SettingsSchema.parse(want); keepUnknown(want, next); s.settings = next; break }
   }
   normalize(s)
 }
+
+/** Adds the starter labels, leaving any label that already has the same name as it is. */
+export function addDefaultLabels(s: State): void {
+  const have = new Set(s.labels.map((l) => l.name.toLowerCase()))
+  DEFAULT_LABELS.forEach(([icon, name, color, group], i) => { if (!have.has(name.toLowerCase())) s.labels.push({ id: `d${i}${uid()}`, name, color, icon, group }) })
+}
+export const labelGroups = (s: Pick<State, 'labels'>) => [...new Set(s.labels.map((l) => l.group))]
 
 /* ---------- names ---------- */
 export const spaceName = (s: Space) => s.name ?? (s.path.split('/').filter(Boolean).pop() || '/')

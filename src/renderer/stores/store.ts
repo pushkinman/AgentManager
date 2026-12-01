@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { emptyState, type GitInfo, type Runtime, type State, type Status, type Tab } from '@shared/model'
+import { emptyState, type GitInfo, type Health, type Runtime, type State, type Status, type Tab } from '@shared/model'
 import { leaves, rollupOf, spaceName, tabName, type Op } from '@shared/tabOps'
 import { urgency } from '@shared/status'
 import type { UpdateInfo } from '@shared/update'
@@ -9,28 +9,52 @@ export interface Toast { id: number; title: string; subtitle?: string; body?: st
 export interface MenuItem { label?: string; key?: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean; swatches?: boolean; current?: string | null; onColor?: (c: string | null) => void; sub?: MenuItem[]; run?: () => void }
 export type Overlay =
   | { kind: 'palette' } | { kind: 'inbox' } | { kind: 'settings'; section?: string } | { kind: 'labels'; tabIds?: string[] }
-  | { kind: 'resume' } | { kind: 'queue'; tabId: string } | { kind: 'broadcast'; tabIds: string[] } | { kind: 'note'; tabId: string }
+  | { kind: 'icon'; tabIds: string[] } | { kind: 'resume' } | { kind: 'queue'; tabId: string } | { kind: 'broadcast'; tabIds: string[] } | { kind: 'note'; tabId: string }
   | { kind: 'worktree'; spaceId: string } | { kind: 'snippets' } | { kind: 'peek'; terminalId: string }
   | { kind: 'confirm'; title: string; body: string; action: string; run: () => void }
+  | { kind: 'choose'; title: string; body: string; options: { label: string; danger?: boolean; run: () => void }[] }
   | { kind: 'color'; title: string; value: string | null; onPick: (c: string | null) => void }
 
 interface UI {
   ready: boolean; up: boolean; state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo>
   spaceId: string | null; tabBySpace: Record<string, string>; selected: string[]; editing: string | null
   overlay: Overlay | null; menu: { x: number; y: number; items: MenuItem[] } | null; toasts: Toast[]
-  sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; folded: string[]; compose: boolean; card: { tabId: string; x: number; y: number } | null; update: UpdateInfo | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
+  sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; labelStyle: 'full' | 'icon' | 'text'; folded: string[]; compose: boolean; card: { tabId: string; x: number; y: number } | null; update: UpdateInfo | null; health: Health | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
 }
 const KEY = 'am.ui'
-const load = (): Partial<UI> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') } catch { return {} } }
+/** View choices are kept by the service with everything else. The browser copy only avoids a flash at startup. */
+const PREFS = ['spaceId', 'tabBySpace', 'sidebar', 'sidebarWidth', 'changes', 'view', 'tabPos', 'density', 'glass', 'labelStyle', 'folded'] as const
+const prefs = (s: UI) => Object.fromEntries(PREFS.map((k) => [k, s[k]]))
+const okPref: Record<(typeof PREFS)[number], (v: unknown) => boolean> = {
+  spaceId: (v) => v === null || typeof v === 'string', tabBySpace: (v) => !!v && typeof v === 'object' && Object.values(v).every((x) => typeof x === 'string'),
+  sidebar: (v) => typeof v === 'boolean', changes: (v) => typeof v === 'boolean', glass: (v) => typeof v === 'boolean', sidebarWidth: (v) => typeof v === 'number' && v >= 180 && v <= 600,
+  view: (v) => ['space', 'urgency', 'label'].includes(v as string), tabPos: (v) => ['side', 'top'].includes(v as string), density: (v) => ['cozy', 'compact'].includes(v as string),
+  labelStyle: (v) => ['full', 'icon', 'text'].includes(v as string), folded: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
+}
+const goodPrefs = (v: Record<string, unknown>): Partial<UI> => Object.fromEntries(PREFS.filter((k) => k in v && okPref[k](v[k])).map((k) => [k, v[k]]))
+const load = (): Partial<UI> => { try { return goodPrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { return {} } }
+/** A choice made just before quitting may have reached only the browser copy; the newer one wins. */
+const bootPrefsAt = (() => { try { return Number(JSON.parse(localStorage.getItem(KEY) ?? '{}').at) || 0 } catch { return 0 } })()
+const cachedAt = () => bootPrefsAt
 export const useUI = create<UI>(() => ({
   ready: false, up: false, state: emptyState(), runtime: {}, git: {}, spaceId: null, tabBySpace: {}, selected: [], editing: null,
   overlay: null, menu: null, toasts: [], sidebar: true, sidebarWidth: 276, changes: false, find: null, labelFilter: [],
-  view: 'space', tabPos: 'side', density: 'cozy', glass: false, folded: [], compose: false, card: null, update: null,
+  view: 'space', tabPos: 'side', density: 'cozy', glass: false, labelStyle: 'full', folded: [], compose: false, card: null, update: null, health: null,
   focused: true, dark: matchMedia('(prefers-color-scheme: dark)').matches, flash: null, ...load()
 }))
 export const ui = useUI.getState
 export const set = useUI.setState
-useUI.subscribe((s) => localStorage.setItem(KEY, JSON.stringify({ spaceId: s.spaceId, tabBySpace: s.tabBySpace, sidebar: s.sidebar, sidebarWidth: s.sidebarWidth, changes: s.changes, view: s.view, tabPos: s.tabPos, density: s.density, glass: s.glass, folded: s.folded })))
+let cachedPrefs = '', sentPrefs = '', prefTimer: ReturnType<typeof setTimeout> | null = null
+useUI.subscribe((s) => {
+  const p = JSON.stringify(prefs(s))
+  if (p !== cachedPrefs) { cachedPrefs = p; localStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(p), at: Date.now() })) }
+  if (!s.ready || !s.up || p === sentPrefs || prefTimer) return
+  prefTimer = setTimeout(() => {
+    prefTimer = null
+    const now = JSON.stringify(prefs(ui()))
+    if (now !== sentPrefs && ui().up) { sentPrefs = now; void call('op', { ops: [{ op: 'ui', patch: { ...JSON.parse(now), at: Date.now() } }] }).catch(() => { sentPrefs = '' }) }
+  }, 400)
+})
 
 /* ---------- selectors ---------- */
 export const title = (rt: Record<string, Runtime>) => (id: string) => rt[id]?.title ?? ''
@@ -71,6 +95,11 @@ export const fail = (e: unknown) => toast({ title: e instanceof Error ? e.messag
 export const guard = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch((e) => { fail(e); return undefined })
 export const op = (...ops: Op[]) => guard(call('op', { ops }))
 
+/** Clicking a tab or space means "take me there", so typing should land in its terminal. */
+export const focusTerminal = () => setTimeout(() => {
+  const s = ui()
+  if (!s.editing && !s.overlay && !s.card && !s.menu && !s.compose) termBus.dispatchEvent(new Event('focus'))
+}, 0)
 /** A create reply can arrive before the state that contains the new tab; go there once it does. */
 let pendingTab: string | null = null
 export function goTab(id: string) {
@@ -79,6 +108,7 @@ export function goTab(id: string) {
   if (!t) return
   set((s) => ({ spaceId: t.spaceId, tabBySpace: { ...s.tabBySpace, [t.spaceId]: id }, selected: [], compose: false, folded: s.folded.filter((x) => x !== t.spaceId), labelFilter: s.labelFilter.length && !t.labelIds.some((l) => s.labelFilter.includes(l)) ? [] : s.labelFilter }))
   if (t.settled) void op({ op: 'tab.update', ids: [id], patch: { settled: false } })
+  focusTerminal()
   const g = ui().state.groups.find((x) => x.id === t.groupId)
   if (g?.collapsed) void op({ op: 'group.update', id: g.id, patch: { collapsed: false } })
 }
@@ -107,8 +137,8 @@ export async function openSpace(known?: string) {
   if (!path) return
   const have = ui().state.spaces.find((s) => s.path === path)
   if (have) { set((s) => ({ spaceId: have.id, compose: false, folded: s.folded.filter((x) => x !== have.id) })); return }
-  const r = await guard(call('space.create', { path, empty: true }))
-  if (r) set({ spaceId: r.spaceId, compose: true })
+  const r = await guard(call('space.create', { path }))
+  if (r) { set({ spaceId: r.spaceId, compose: false }); if (r.tabId) goTab(r.tabId) }
 }
 export function closeTabs(ids: string[]) {
   const s = ui(), busy = s.state.tabs.filter((t) => ids.includes(t.id) && ['working', 'blocked'].includes(statusOf(t)))
@@ -149,11 +179,17 @@ export function movePaneFocus(dir: 'left' | 'right' | 'up' | 'down') {
 }
 
 /* ---------- wiring ---------- */
+/** A service left running by an older version sends state without newer fields. */
+function fill(st: State): State {
+  const d = emptyState().settings
+  return { ...st, settings: { ...d, ...st.settings }, closed: st.closed ?? [], ui: st.ui ?? {}, labels: st.labels.map((l) => ({ ...l, icon: l.icon ?? null, group: l.group ?? 'General' })) }
+}
 export const termBus = new EventTarget()
 function applyBoot(d: any) {
   set((s) => {
-    const st: State = d.state, ok = st.spaces.some((x) => x.id === s.spaceId)
-    return { ready: true, up: true, state: st, runtime: d.runtime, git: d.git, spaceId: ok ? s.spaceId : st.spaces[0]?.id ?? null }
+    const st = fill(d.state), saved = s.ready || cachedAt() > Number(st.ui?.at ?? 0) ? {} : goodPrefs(st.ui ?? {}), want = { ...s, ...saved }.spaceId, ok = st.spaces.some((x) => x.id === want)
+    if (Object.keys(saved).length) sentPrefs = JSON.stringify(prefs({ ...s, ...saved } as UI))
+    return { ...saved, ready: true, up: true, health: d.health ?? null, state: st, runtime: d.runtime, git: d.git, spaceId: ok ? want : st.spaces[0]?.id ?? null }
   })
   termBus.dispatchEvent(new Event('reconnect'))
 }
@@ -161,7 +197,7 @@ export function start(run: (id: string) => void) {
   window.am.onEvent((ev, d) => {
     switch (ev) {
       case 'connection': if (d.up) applyBoot(d); else set({ up: false }); break
-      case 'state': set((s) => ({ state: d, spaceId: d.spaces.some((x: any) => x.id === s.spaceId) ? s.spaceId : d.spaces[0]?.id ?? null, selected: s.selected.filter((i) => d.tabs.some((t: Tab) => t.id === i)), labelFilter: s.labelFilter.filter((i) => d.labels.some((l: any) => l.id === i)) })); if (pendingTab) goTab(pendingTab); break
+      case 'state': set((s) => ({ state: fill(d), spaceId: d.spaces.some((x: any) => x.id === s.spaceId) ? s.spaceId : d.spaces[0]?.id ?? null, selected: s.selected.filter((i) => d.tabs.some((t: Tab) => t.id === i)), labelFilter: s.labelFilter.filter((i) => d.labels.some((l: any) => l.id === i)) })); if (pendingTab) goTab(pendingTab); break
       case 'runtime': set((s) => ({ runtime: { ...s.runtime, [d.id]: d } })); break
       case 'gone': set((s) => { const r = { ...s.runtime }; delete r[d.id]; return { runtime: r } }); break
       case 'git': set((s) => ({ git: { ...s.git, [d.spaceId]: d.info } })); break
@@ -170,6 +206,7 @@ export function start(run: (id: string) => void) {
       case 'message': toast({ title: d.text, kind: 'info', terminalId: d.id ?? undefined }); break
       case 'goto': if (d.terminalId) goTerminal(d.terminalId); else goTab(d.tabId); break
       case 'command': run(d.id); break
+      case 'health': set({ health: d }); break
       case 'update': set({ update: d }); break
       case 'window': set({ focused: d.focused }); break
       case 'dark': set({ dark: d }); break
@@ -189,7 +226,7 @@ export function start(run: (id: string) => void) {
 
 /* ---------- view helpers ---------- */
 export const compose = (spaceId?: string) => set((s) => ({ compose: true, overlay: null, card: null, spaceId: spaceId ?? s.spaceId }))
-export const goSpace = (id: string) => set((s) => ({ spaceId: id, selected: [], compose: false, folded: s.folded.filter((x) => x !== id) }))
+export const goSpace = (id: string) => { set((s) => ({ spaceId: id, selected: [], compose: false, folded: s.folded.filter((x) => x !== id) })); focusTerminal() }
 export const foldSpace = (id: string) => set((s) => ({ folded: s.folded.includes(id) ? s.folded.filter((x) => x !== id) : [...s.folded, id] }))
 export const openCard = (tabId: string, at: DOMRect | { right: number; top: number }) => set({ card: { tabId, x: at.right + 8, y: at.top }, menu: null })
 /** The pane that best explains a tab's status. */
