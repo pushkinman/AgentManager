@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test -c tests/e2e",
-    "package": "electron-vite build && electron-builder --mac dir",
-    "dist": "electron-vite build && electron-builder --mac dmg",
+    "package": "electron-vite build && electron-builder --mac dir --publish never",
+    "dist": "electron-vite build && electron-builder --mac dmg --publish never",
     "postinstall": "node scripts/postinstall.mjs && node node_modules/electron/install.js",
     "release": "node scripts/release.mjs"
   },
