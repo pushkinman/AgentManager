@@ -21,10 +21,10 @@ The build is ad-hoc signed for this Mac. Sharing it with others needs an Apple D
 Spaces, groups and tabs live in one list in the sidebar (or along the top: Settings → Look).
 
 - **Edit everything at once:** ⌘E, or click the tab's title, for name, color, labels, group, pin and notifications.
-- **Rename:** double-click, F2 or right-click. The box starts with the current name, caret at the end. Enter saves, Esc cancels, empty returns to the automatic title.
+- **Rename:** double-click the tab or the title at the top, F2 or right-click. The box starts with the current name, caret at the end. Enter saves, Esc cancels, empty returns to the automatic title.
 - **Pin:** right-click or ⇧⌘K. Pinned tabs, then pinned groups, stay in front.
 - **Group:** ⌘-click or ⇧-click to select several, then ⌘G. Or drop a tab on the middle of another (near an edge reorders). Click a group to collapse it; right-click for color, pin, move, ungroup, close.
-- **Color and label:** right-click, or ⌘L for labels. Labels are shared; filter the tab bar by them, or group the agents list by them.
+- **Color and label:** right-click, or ⌘L. Filter the list by label, or arrange it by label.
 
 ## Status and alerts
 
@@ -45,17 +45,19 @@ AgentManager's terminals load your own zsh files and then add the reporting hook
 not changed. (This covers zsh; with another shell, use Settings → Claude.)
 ⇧⌘T opens a tab already running Claude, and ⇧⌘N starts Claude with a prompt, model, permission mode or worktree.
 
-## Icon labels
+## Marks: colors, labels, icons and notes
 
-Labels carry an emoji or one of 18 symbols, in groups: General, Pull requests and Work to start with. They come from
-[TabMarks](https://github.com/pushkinman/TabMarks).
+Colors, labels, symbols, icon styles and the rules for them are those of [TabMarks](https://github.com/pushkinman/TabMarks)
+(MIT, Anton Pushkin), drawn with its code.
 
-- **⌘L:** type a few letters and press Enter. With the box empty, 1–9 apply a label, ← → switch group, ⌘⌫ clears.
-  Typing a new name creates it; start with an emoji (`🦊 Fox`) to give it an icon.
-- **One at a time:** in a group set this way (Pull requests is), choosing a label replaces the previous one.
-- **Manage labels:** icon, color, group, order, merge, delete, restore the starter set.
-- **Tab icons:** right-click → Icon…, or the tab card (⌘E).
-- **Settings → Look → Labels on tabs:** icon and text, icon only, or text only.
+- **⌘L** opens the marks panel. **Mark:** type a few letters and press Enter, or with the box empty use 1–9 for a label, ← → for the
+  group, 0 to clear the label and ⌘⌫ to unmark. Shift keeps the panel open. **Tabs:** every marked tab. **Settings:** icon style, symbol and title.
+- A tab has one label. A label can bring its own color, which applies unless you picked one by hand.
+- **Labels, colors and icons** (from the panel's settings or the palette): edit or add labels, groups, solid and gradient colors, and
+  your own pictures as icons.
+- **Notes** are in the edit card (⌘E) and the panel, save as you type, and show under the tab's name.
+
+Option works as Meta in terminals, so ⌥P opens Claude's model switcher. Settings → Keys can give it back to typing symbols.
 
 ## Your data
 

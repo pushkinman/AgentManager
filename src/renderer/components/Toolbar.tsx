@@ -1,27 +1,39 @@
 import { leaves, spaceName } from '@shared/tabOps'
 import { runCommand } from '../stores/commands'
-import { activeLeaf, activeTab, nameOf, needsAttention, newTab, set, statusOf, useUI, visibleTabs } from '../stores/store'
-import { hex } from '../themes/colors'
-import { openMenu, Ring, StatusIcon } from './bits'
+import { activeLeaf, activeTab, nameOf, needsAttention, newTab, op, set, statusOf, useUI, visibleTabs } from '../stores/store'
+import { InlineRename, openMenu, Ring, StatusIcon } from './bits'
 import { Icon, IconButton } from './icons'
-import { LabelPill, Mark } from './marks'
+import { colorById, cssFill, renderMark } from '@shared/marks'
+import { glyphOf, kindOf, Mark, MarkIcon, openMarks } from './marks'
 import { keyFor, newMenu } from './Sidebar'
 import { TabList, tabMenu } from './TabItem'
 
+/** One click opens the card; a second one soon after renames in place. */
+let wait: ReturnType<typeof setTimeout> | null = null
+function titleClick(e: React.MouseEvent, id: string) {
+  const r = e.currentTarget.getBoundingClientRect()
+  if (wait) clearTimeout(wait)
+  wait = null
+  if (e.detail >= 2) { set({ editing: `title:${id}`, card: null }); return }
+  // From the keyboard there is no second click to wait for.
+  const open = () => { wait = null; set({ card: { tabId: id, x: r.left, y: r.bottom + 8 } }) }
+  if (e.detail === 0) open(); else wait = setTimeout(open, 240)
+}
 export function Toolbar() {
   const s = useUI(), t = s.compose ? null : activeTab(s), sp = s.state.spaces.find((x) => x.id === s.spaceId), g = sp && s.git[sp.id]
   const leaf = activeLeaf(t), rt = leaf ? s.runtime[leaf.terminalId] : null, group = t?.groupId ? s.state.groups.find((x) => x.id === t.groupId) : null
+  const mk = t && renderMark(t, s.state)
   const top = s.tabPos === 'top', wait = needsAttention(s).length
   return (
     <div className={`toolbar ${s.sidebar ? '' : 'nosb'}`}>
       {!s.sidebar && <><IconButton n="sidebar" label="Show sidebar" hint={keyFor('sidebar')} badge={wait} onClick={() => set({ sidebar: true })} /><IconButton n="plus" label="New tab" hint={keyFor('tab.new')} onClick={() => void newTab('shell')} /></>}
       {top ? <div className="strip" role="tablist" aria-label="Tabs" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }}><TabList tabs={visibleTabs(s)} strip /><button className="ib sm" aria-label="New tab" onClick={() => void newTab('shell')} onContextMenu={(e) => openMenu(e, newMenu())}><Icon n="plus" size={14} /></button></div>
         : t ? <div className="crumbs">
-          <button className="title" data-title aria-label={`Edit tab ${nameOf(t, s)}`} data-tip={`Edit tab  ${keyFor('tab.edit')}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); set({ card: s.card ? null : { tabId: t.id, x: r.left, y: r.bottom + 8 } }) }}>
-            <StatusIcon s={statusOf(t, s.runtime)} size={13} /><Mark icon={t.icon} color={t.color ?? group?.color} size={16} /><b>{nameOf(t, s)}</b><Icon n="down" size={12} />
-          </button>
-          {group && <span className="crumb"><i className="gdot" style={{ ['--gc' as string]: hex(group.color) }} />{group.name}</span>}
-          {t.labelIds.map((id) => { const l = s.state.labels.find((x) => x.id === id); return l && <LabelPill key={id} l={l} /> })}
+          {s.editing === `title:${t.id}` ? <span className="title"><InlineRename value={nameOf(t, s)} label="Tab name" onSave={(v) => void op({ op: 'tab.rename', id: t.id, name: v })} /></span> : <button className="title" data-title aria-label={`Edit tab ${nameOf(t, s)}`} title="Double-click to rename" onClick={(e) => titleClick(e, t.id)}>
+            <StatusIcon s={statusOf(t, s.runtime)} size={13} />{mk!.icon ? <MarkIcon r={mk!} glyph={glyphOf(t, kindOf(t, s.state))} size={18} /> : <Mark icon={t.icon} color={t.color} size={16} />}<b>{mk!.marker && <span className="mk">{mk!.marker}</span>}{nameOf(t, s)}</b><Icon n="down" size={12} />
+          </button>}
+          {group && <span className="crumb"><i className="gdot" style={{ ['--gc' as string]: cssFill(colorById(s.state.settings, group.color)) }} />{group.name}</span>}
+          {mk!.labels.length > 0 && <button className="tagbtn" aria-label="Marks for this tab" onClick={() => openMarks([t.id])}>{mk!.labels.map((l, i) => <span key={i} className="tag flat">{l.emoji && <span className="emo">{l.emoji}</span>}{l.text}</span>)}</button>}
           {sp && <span className="crumb place">{spaceName(sp)}{g?.branch && <><Icon n="branch" size={12} />{g.branch}</>}</span>}
         </div> : <div className="crumbs"><b className="plain">{!sp ? '' : s.compose ? 'Start Claude' : spaceName(sp)}</b></div>}
       <span className="spring" />

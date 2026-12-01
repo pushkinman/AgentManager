@@ -1,6 +1,8 @@
 import { leaves } from '@shared/tabOps'
+import { cycleColor, cycleStatus, isMarked, removeMark } from '@shared/marks'
 import { call } from '../api'
-import { compose, activeLeaf, activeTab, closePane, goSpace, goTab, guard, movePaneFocus, newTab, nextAttention, op, openSpace, set, stepTab, targets, toast, ui } from './store'
+import { openMarks } from '../components/marks'
+import { compose, openNote, activeLeaf, activeTab, closePane, goSpace, goTab, guard, movePaneFocus, newTab, nextAttention, op, openSpace, set, stepTab, targets, toast, ui } from './store'
 
 export interface Command { id: string; title: string; key?: string; run: () => void }
 const split = (dir: 'row' | 'col') => {
@@ -16,6 +18,11 @@ export const fork = async (terminalId: string) => {
   if (r) goTab(r.tabId)
 }
 
+function nextMarked() {
+  const all = ui().state.tabs.filter((t) => !t.settled), cur = activeTab(), i = all.findIndex((t) => t.id === cur?.id)
+  const t = [...all.slice(i + 1), ...all.slice(0, Math.max(i, 0))].find((x) => (cur?.color ? x.color === cur.color : isMarked(x)))
+  if (t) goTab(t.id); else toast({ title: 'No other marked tab', kind: 'info' }, 1800)
+}
 export const COMMANDS: Command[] = [
   { id: 'palette', title: 'Command palette', key: 'Cmd+Shift+P', run: () => set({ overlay: { kind: 'palette' } }) },
   { id: 'attention', title: 'Go to next agent that needs you', key: 'Cmd+J', run: nextAttention },
@@ -31,13 +38,18 @@ export const COMMANDS: Command[] = [
   { id: 'tab.rename', title: 'Rename tab', key: 'F2', run: withTab((id) => set({ editing: `tab:${id}` })) },
   { id: 'tab.pin', title: 'Pin or unpin tab', key: 'Cmd+Shift+K', run: withTab((id) => void op({ op: 'tab.pin', ids: targets(id), pinned: !activeTab()!.pinned })) },
   { id: 'tab.group', title: 'Group selected tabs', key: 'Cmd+G', run: withTab((id) => groupTabs(targets(ui().selected.length ? ui().selected[0]! : id))) },
-  { id: 'tab.labels', title: 'Labels for this tab…', key: 'Cmd+L', run: withTab((id) => set({ overlay: { kind: 'labels', tabIds: targets(id) } })) },
+  { id: 'tab.labels', title: 'Marks for this tab: color, label, icon, note', key: 'Cmd+L', run: withTab((id) => openMarks(targets(id))) },
+  { id: 'marks.tabs', title: 'All marked tabs', run: withTab((id) => openMarks([id], 'tabs')) },
+  { id: 'marks.settings', title: 'Mark settings: icon style, symbol, title', run: withTab((id) => openMarks([id], 'settings')) },
+  { id: 'marks.cycle', title: 'Cycle colors', run: withTab(() => void op(...cycleColor(activeTab()!, ui().state.settings))) },
+  { id: 'marks.status', title: 'Cycle PR status', run: withTab(() => void op(...cycleStatus(activeTab()!, ui().state))) },
+  { id: 'marks.next', title: 'Next marked tab', run: nextMarked },
+  { id: 'marks.remove', title: 'Unmark tab', run: withTab((id) => void op(...removeMark(targets(id)))) },
   { id: 'tab.icon', title: 'Icon for this tab…', run: withTab((id) => set({ overlay: { kind: 'icon', tabIds: targets(id) } })) },
-  { id: 'labels', title: 'Manage labels…', run: () => set({ overlay: { kind: 'labels' } }) },
-  { id: 'tab.color', title: 'Color this tab…', run: withTab((id) => set({ overlay: { kind: 'color', title: 'Tab color', value: activeTab()!.color, onPick: (color) => void op({ op: 'tab.update', ids: targets(id), patch: { color } }) } })) },
+  { id: 'labels', title: 'Labels, colors and icons…', run: () => set({ overlay: { kind: 'labels' } }) },
   { id: 'tab.mute', title: 'Mute or unmute notifications for this tab', run: withTab((id) => void op({ op: 'tab.update', ids: targets(id), patch: { muted: !activeTab()!.muted } })) },
   { id: 'tab.settle', title: 'Put tab away until it needs you', run: withTab((id) => void op({ op: 'tab.update', ids: targets(id), patch: { settled: true } })) },
-  { id: 'tab.note', title: 'Note for this tab…', run: withTab((tabId) => set({ overlay: { kind: 'note', tabId } })) },
+  { id: 'tab.note', title: 'Note for this tab', run: withTab((tabId) => openNote(tabId)) },
   { id: 'tab.queue', title: 'Queue a prompt for when Claude is free…', key: 'Cmd+Shift+Enter', run: withTab((tabId) => set({ overlay: { kind: 'queue', tabId } })) },
   { id: 'broadcast', title: 'Send a prompt to several tabs…', run: () => set({ overlay: { kind: 'broadcast', tabIds: ui().selected } }) },
   { id: 'snippets', title: 'Insert or manage prompt snippets…', key: 'Cmd+Shift+S', run: () => set({ overlay: { kind: 'snippets' } }) },
@@ -79,7 +91,7 @@ export function onKey(e: KeyboardEvent) {
   if (document.querySelector('[data-capture-key]')) return
   const k = chord(e)
   const o = ui().overlay
-  if (k === 'Escape' && (ui().menu || o || ui().card)) { e.preventDefault(); e.stopPropagation(); set(ui().menu ? { menu: null } : ui().card ? { card: null } : { overlay: null }); return }
+  if (k === 'Escape' && (ui().menu || o || ui().card || ui().marks)) { e.preventDefault(); e.stopPropagation(); set(ui().menu ? { menu: null } : ui().marks ? { marks: null } : ui().card ? { card: null } : { overlay: null }); return }
   const m = /^(Cmd|Cmd\+Alt)\+([1-9])$/.exec(k)
   if (m) {
     e.preventDefault(); e.stopPropagation()

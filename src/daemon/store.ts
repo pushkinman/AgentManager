@@ -73,6 +73,7 @@ export class Store {
       const newest = this.list().filter((b) => b.where === 'main')[0]
       if (newest) this.lastBackup.at = newest.at
       this.state = this.load()
+      this.state.labelsAligned = true
       if (!this.state.deviceId) this.state.deviceId = uid()
       this.state.savedBy = o.version ?? this.state.savedBy
       // Proves the folder is writable now, not when there is something to lose.

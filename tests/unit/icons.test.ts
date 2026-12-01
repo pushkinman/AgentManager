@@ -30,7 +30,7 @@ describe('label rules', () => {
   const id = (s: State, n: string) => s.labels.find((l) => l.name === n)!.id
   const on = (s: State, n: string, t = ['a']) => applyOp(s, { op: 'tab.label', ids: t, labelId: id(s, n), on: true })
   it('replaces within a one-at-a-time group and nowhere else', () => {
-    const s = st()
+    const s = st(); applyOp(s, { op: 'settings', patch: { exclusiveGroups: ['Pull requests'] } })
     on(s, 'Draft'); on(s, 'Bug'); on(s, 'Approved'); on(s, 'Hotfix')
     expect(s.tabs[0]!.labelIds).toEqual(['Bug', 'Approved', 'Hotfix'].map((n) => id(s, n)))
     applyOp(s, { op: 'tab.label', ids: ['a'], labelId: id(s, 'Approved'), on: false })
@@ -40,7 +40,7 @@ describe('label rules', () => {
     applyOp(s, { op: 'tab.clearLabels', ids: ['a'] }); expect(s.tabs[0]!.labelIds).toEqual([])
   })
   it('seeding never duplicates or overwrites a label you already have', () => {
-    const s = emptyState(); s.labels = [{ id: 'mine', name: 'bug', color: 'teal', icon: null, group: 'Mine' }]
+    const s = emptyState(); s.labels = [{ id: 'mine', name: 'bug', color: 'teal', icon: null, group: 'Mine', colorId: null, iconStyle: null, symbol: null }]
     addDefaultLabels(s); addDefaultLabels(s)
     expect(s.labels).toHaveLength(23)
     expect(s.labels.find((l) => l.id === 'mine')).toMatchObject({ color: 'teal', group: 'Mine' })
@@ -48,7 +48,7 @@ describe('label rules', () => {
   })
   it('cleans icons on save and update, defaults the group, moves labels', () => {
     const s = st()
-    applyOp(s, { op: 'label.save', label: { id: 'x', name: ' N ', color: 'red', icon: 'evil<script>', group: '  ' } })
+    applyOp(s, { op: 'label.save', label: { id: 'x', name: ' N ', color: 'red', icon: 'evil<script>', group: '  ', colorId: null, iconStyle: null, symbol: 'nope' } })
     expect(s.labels.find((l) => l.id === 'x')).toMatchObject({ name: 'N', icon: null, group: 'General' })
     applyOp(s, { op: 'tab.update', ids: ['a'], patch: { icon: 'zzz' } }); expect(s.tabs[0]!.icon).toBeNull()
     applyOp(s, { op: 'tab.update', ids: ['a'], patch: { icon: '🦊' } }); applyOp(s, { op: 'tab.update', ids: ['a'], patch: { color: 'red' } }); expect(s.tabs[0]!.icon).toBe('🦊')
@@ -57,8 +57,8 @@ describe('label rules', () => {
     applyOp(s, { op: 'label.move', id: 'x', before: null }); expect(s.labels.at(-1)!.id).toBe('x')
   })
   it('reads labels and tabs saved by version 0.1.1', () => {
-    expect(Label.parse({ id: 'o', name: 'old', color: 'red' })).toEqual({ id: 'o', name: 'old', color: 'red', icon: null, group: 'General' })
+    expect(Label.parse({ id: 'o', name: 'old', color: 'red' })).toEqual({ id: 'o', name: 'old', color: 'red', icon: null, group: 'General', colorId: null, iconStyle: null, symbol: null })
     const s = State.parse({ version: 1, labels: [{ id: 'o', name: 'old', color: 'red' }] })
-    expect([s.labelsSeeded, s.settings.exclusiveGroups]).toEqual([false, ['Pull requests']])
+    expect([s.labelsSeeded, s.settings.exclusiveGroups]).toEqual([false, []])
   })
 })

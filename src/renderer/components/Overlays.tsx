@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Label } from '@shared/model'
 import type { SessionInfo } from '@shared/protocol'
-import { splitIcon } from '@shared/icons'
+import { leadingEmoji } from '@shared/icons'
+import { allColors, BUILTIN_COLORS, COLOR_ROWS, cssFill, ICON_STYLES, MAX_LABELS, symbolNames } from '@shared/marks'
 import { labelGroups, leaves, spaceName, uid } from '@shared/tabOps'
 import { call } from '../api'
 import { COMMANDS, keyOf, pretty } from '../stores/commands'
 import { activeLeaf, activeTab, fail, goSpace, goTab, goTerminal, guard, nameOf, needsAttention, op, reasonOf, set, spaceLabel, statusOf, toast, ui, useUI, type Overlay } from '../stores/store'
-import { dur, Modal, StatusIcon, statusWord, Swatches, Toggle } from './bits'
+import { dur, Modal, StatusIcon, statusWord, Swatches } from './bits'
 import { Icon, Kbd } from './icons'
-import { IconPicker, LabelChooser, LabelPill, labelTitle, Mark } from './marks'
+import { addIcons, IconPicker, Mark } from './marks'
 import { SettingsPanel } from './Settings'
 import { TerminalView } from './Terminal'
 
@@ -22,7 +23,7 @@ function Palette() {
     const tabs = s.state.tabs.map((t) => ({ id: t.id, text: nameOf(t, s), hint: spaceLabel(t), find: `go to ${nameOf(t, s)} ${spaceLabel(t)} ${t.labelIds.map((l) => s.state.labels.find((x) => x.id === l)?.name).join(' ')}`, key: '', mark: <StatusIcon s={statusOf(t, s.runtime)} size={14} />, run: () => { close(); goTab(t.id) } }))
     const spaces = s.state.spaces.map((p) => ({ id: p.id, text: spaceName(p), hint: p.path.replace(/^\/Users\/[^/]+/, '~'), find: `space ${spaceName(p)} ${p.path}`, key: '', mark: <Icon n="folder" />, run: () => { close(); goSpace(p.id) } }))
     const cmds = COMMANDS.filter((c) => c.id !== 'palette').map((c) => ({ id: c.id, text: c.title, hint: '', find: c.title, key: pretty(keyOf(c)), mark: <Icon n={CMD_ICON[c.id] ?? 'chevron'} />, run: () => { close(); c.run() } }))
-    const pick = <T extends { find: string }>(l: T[], n: number) => l.filter((x) => hit(x.find)).slice(0, n)
+    const rank = (x: { find: string }) => (x.find.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1), pick = <T extends { find: string }>(l: T[], n: number) => l.filter((x) => hit(x.find)).map((x, i) => ({ x, i })).sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i).map(({ x }) => x).slice(0, n)
     return q ? [['Commands', pick(cmds, 30)], ['Tabs', pick(tabs, 20)], ['Spaces', pick(spaces, 10)]] as const : [['Tabs', pick(tabs, 6)], ['Commands', pick(cmds, 60)], ['Spaces', pick(spaces, 10)]] as const
   }, [q, s.state, s.runtime])
   const flat = sections.flatMap(([, l]) => l)
@@ -59,49 +60,49 @@ function Confirm({ o }: { o: Extract<Overlay, { kind: 'confirm' }> }) {
 function Choose({ o }: { o: Extract<Overlay, { kind: 'choose' }> }) {
   return <Modal title={o.title} foot={<><button data-autofocus onClick={close}>Cancel</button><span className="spring" />{o.options.map((x) => <button key={x.label} className={x.danger ? 'danger' : 'primary'} onClick={() => { close(); x.run() }}>{x.label}</button>)}</>}><p>{o.body}</p></Modal>
 }
-function LabelPicker({ tabIds }: { tabIds: string[] }) {
-  const s = useUI(), tabs = s.state.tabs.filter((t) => tabIds.includes(t.id))
-  return <Modal title={`Labels for ${tabs.length === 1 ? nameOf(tabs[0]!, s) : `${tabs.length} tabs`}`}><LabelChooser tabIds={tabIds} autoFocus /></Modal>
-}
 function IconFor({ tabIds }: { tabIds: string[] }) {
   const s = useUI(), tabs = s.state.tabs.filter((t) => tabIds.includes(t.id)), first = tabs[0]
   return <Modal title={`Icon for ${tabs.length === 1 ? nameOf(tabs[0]!, s) : `${tabs.length} tabs`}`}><IconPicker value={first?.icon ?? null} color={first?.color} onPick={(icon) => void op({ op: 'tab.update', ids: tabIds, patch: { icon } })} /></Modal>
 }
+const letters = () => 'c' + Array.from(crypto.getRandomValues(new Uint8Array(10)), (n) => String.fromCharCode(97 + (n % 26))).join('')
+function EmojiBox({ value, label, onSave }: { value: string; label: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  return <input className="emoji-input" aria-label={label} title="Emoji (⌃⌘Space opens the emoji picker)" value={v} onChange={(e) => { setV(e.target.value); const x = leadingEmoji(e.target.value); if (x) { onSave(x); setV(x) } else if (!e.target.value.trim()) onSave('') }} onBlur={() => setV(value)} />
+}
 function Labels() {
-  const s = useUI(), [name, setName] = useState(''), [group, setGroup] = useState('General'), [edit, setEdit] = useState<Label | null>(null), groups = labelGroups(s.state), st = s.state.settings
-  const add = () => {
-    const t = splitIcon(name)
-    if (!t.name) return
-    const l: Label = { id: uid(), name: t.name, icon: t.icon, color: 'blue', group: group.trim() || 'General' }
-    void op({ op: 'label.save', label: l }); setName(''); setEdit(l)
-  }
-  const save = () => { if (edit?.name.trim()) void op({ op: 'label.save', label: edit }); setEdit(null) }
+  const s = useUI(), st = s.state.settings, [view, setView] = useState<'labels' | 'colors' | 'icons'>('labels'), [group, setGroup] = useState(''), labels = s.state.labels, groups = labelGroups(s.state), full = labels.length >= MAX_LABELS
+  const save = (l: Label) => void op({ op: 'label.save', label: l }), colors = allColors(st)
+  const addTo = (g: string) => void op({ op: 'label.save', label: { id: uid(), name: 'New label', color: 'blue', icon: '🏷️', group: g, colorId: null, iconStyle: null, symbol: null } })
+  const custom = (next: typeof st.customColors) => void op({ op: 'settings', patch: { customColors: next } }), prefs = (p: Partial<typeof st.colorPrefs>) => void op({ op: 'settings', patch: { colorPrefs: { ...st.colorPrefs, ...p } } })
+  const hide = (id: string, on: boolean) => prefs({ hidden: on ? st.colorPrefs.hidden.filter((x) => x !== id) : [...new Set([...st.colorPrefs.hidden, id])] })
   return (
-    <Modal title="Labels" wide foot={<><button onClick={() => void op({ op: 'label.defaults' })}>Restore starter labels</button><span className="spring" /></>}>
-      <div className="row"><input placeholder="New label, for example 🦊 Fox" aria-label="New label name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} /><input className="gname" aria-label="Label group" list="lgroups" value={group} maxLength={40} onChange={(e) => setGroup(e.target.value)} /><datalist id="lgroups">{groups.map((g) => <option key={g} value={g} />)}</datalist><button onClick={add} disabled={!splitIcon(name).name}>Create</button></div>
-      <div className="list tall">{groups.map((g) => <section key={g} className="lgroup" aria-label={g}>
-        <header><h5>{g}</h5><Toggle on={st.exclusiveGroups.includes(g)} label="One at a time" onChange={(on) => void op({ op: 'settings', patch: { exclusiveGroups: on ? [...st.exclusiveGroups, g] : st.exclusiveGroups.filter((x) => x !== g) } })} /></header>
-        {s.state.labels.filter((l) => l.group === g).map((l, i, mine) => {
-          const used = s.state.tabs.filter((t) => t.labelIds.includes(l.id)).length
-          return edit?.id === l.id ? (
-            <div key={l.id} className="edit">
-              <div className="row"><input aria-label="Label name" value={edit.name} autoFocus maxLength={60} onChange={(e) => setEdit({ ...edit, name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') save() }} /><input className="gname" aria-label="Group of this label" list="lgroups" value={edit.group} maxLength={40} onChange={(e) => setEdit({ ...edit, group: e.target.value })} /></div>
-              <Swatches value={edit.color} allowNone={false} onPick={(c) => setEdit({ ...edit, color: c! })} />
-              <IconPicker value={edit.icon} color={edit.color} onPick={(icon) => setEdit({ ...edit, icon })} label="Label icon" />
-              <div className="row">
-                <button className="primary" disabled={!edit.name.trim()} onClick={save}>Save</button><button onClick={() => setEdit(null)}>Cancel</button><span className="spring" />
-                <select aria-label="Merge into" value="" onChange={(e) => { if (e.target.value) { void op({ op: 'label.merge', from: l.id, into: e.target.value }); setEdit(null) } }}><option value="">Merge into…</option>{s.state.labels.filter((x) => x.id !== l.id).map((x) => <option key={x.id} value={x.id}>{labelTitle(x)}</option>)}</select>
-                <button className="danger" onClick={() => set({ overlay: { kind: 'confirm', title: `Delete label "${l.name}"?`, body: `It will be removed from ${used} tab${used === 1 ? '' : 's'}.`, action: 'Delete label', run: () => { void op({ op: 'label.delete', id: l.id }); setTimeout(() => set({ overlay: { kind: 'labels' } }), 60) } } })}>Delete</button>
-              </div>
-            </div>
-          ) : (
-            <div key={l.id} className="labrow"><LabelPill l={l} only="full" /><span className="sub">{used ? `${used} tab${used === 1 ? '' : 's'}` : ''}</span>
-              <button className="ib sm up" aria-label={`Move ${l.name} up`} disabled={i === 0} onClick={() => void op({ op: 'label.move', id: l.id, before: mine[i - 1]!.id })}><Icon n="down" size={13} /></button>
-              <button className="ib sm" aria-label={`Move ${l.name} down`} disabled={i === mine.length - 1} onClick={() => void op({ op: 'label.move', id: mine[i + 1]!.id, before: l.id })}><Icon n="down" size={13} /></button>
-              <button className="mini" aria-label={`Edit ${l.name}`} onClick={() => setEdit(l)}>Edit</button></div>
-          )
-        })}
-      </section>)}{!groups.length && <p className="hint">No labels. Create one above, or restore the starter set.</p>}</div>
+    <Modal title="Labels, colors and icons" wide foot={view === 'labels' ? <><button onClick={() => void op({ op: 'label.defaults' })}>Restore starter labels</button><span className="spring" /><small>{labels.length} of {MAX_LABELS}</small></> : undefined}>
+      <div className="seg" role="tablist" aria-label="Edit">{([['labels', 'Labels'], ['colors', 'Colors'], ['icons', 'Icons']] as const).map(([v, n]) => <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{n}</button>)}</div>
+      {view === 'labels' ? <div className="list tall">{groups.map((g) => <section key={g} className="lgroup" aria-label={g}><header><h5>{g}</h5><button className="mini" disabled={full} onClick={() => addTo(g)}>Add label</button></header>
+        {labels.filter((l) => l.group === g).map((l, i, mine) => { const used = s.state.tabs.filter((t) => t.labelIds.includes(l.id)).length; return <div key={l.id} className="lrow" role="group" aria-label={l.name}>
+          <EmojiBox label={`Emoji of ${l.name}`} value={l.icon && !l.icon.startsWith('sym:') ? l.icon : ''} onSave={(v) => save({ ...l, icon: v || null })} />
+          <input aria-label={`Name of ${l.name}`} defaultValue={l.name} key={l.name} maxLength={60} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== l.name) save({ ...l, name: e.target.value }) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+          <select aria-label={`Group of ${l.name}`} value={l.group} onChange={(e) => save({ ...l, group: e.target.value })}>{groups.map((x) => <option key={x}>{x}</option>)}</select>
+          <select aria-label={`Color of ${l.name}`} value={l.colorId ?? ''} onChange={(e) => save({ ...l, colorId: e.target.value || null })}><option value="">No color</option>{COLOR_ROWS.map((r) => <optgroup key={r} label={r}>{colors.filter((c) => c.group === r).map((c) => <option key={c.id} value={c.id}>{c.emoji || '●'} {c.name}{c.hidden ? ' (hidden)' : ''}</option>)}</optgroup>)}</select>
+          <select aria-label={`Icon style of ${l.name}`} value={l.iconStyle ?? ''} onChange={(e) => save({ ...l, iconStyle: e.target.value || null })}><option value="">Any icon</option>{ICON_STYLES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
+          <select aria-label={`Symbol of ${l.name}`} value={l.symbol ?? ''} onChange={(e) => save({ ...l, symbol: e.target.value || null })}><option value="">Any symbol</option>{Object.entries(symbolNames).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
+          <button className="ib sm up" aria-label={`Move ${l.name} up`} disabled={i === 0} onClick={() => void op({ op: 'label.move', id: l.id, before: mine[i - 1]!.id })}><Icon n="down" size={13} /></button><button className="ib sm" aria-label={`Move ${l.name} down`} disabled={i === mine.length - 1} onClick={() => void op({ op: 'label.move', id: mine[i + 1]!.id, before: l.id })}><Icon n="down" size={13} /></button>
+          <button className="ib sm" aria-label={`Delete ${l.name}`} onClick={() => { const go = () => void op({ op: 'label.delete', id: l.id }); if (!used) go(); else set({ overlay: { kind: 'confirm', title: `Delete label "${l.name}"?`, body: `It will be removed from ${used} tab${used === 1 ? '' : 's'}.`, action: 'Delete label', run: () => { go(); setTimeout(() => set({ overlay: { kind: 'labels' } }), 60) } } }) }}><Icon n="trash" size={13} /></button>
+        </div> })}</section>)}
+        <div className="row"><input aria-label="New group" placeholder="New group" maxLength={40} value={group} onChange={(e) => setGroup(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && group.trim() && !full) { addTo(group.trim()); setGroup('') } }} /><button disabled={!group.trim() || full} onClick={() => { addTo(group.trim()); setGroup('') }}>Add group</button></div></div>
+      : view === 'icons' ? <div className="list tall"><section className="lgroup" aria-label="Your icons"><header><h5>Your icons</h5><button className="mini" onClick={() => void addIcons()}>Add pictures…</button></header>
+        {st.customIcons.map((c) => { const put = (n: typeof st.customIcons) => void op({ op: 'settings', patch: { customIcons: n } }), used = s.state.tabs.filter((t) => t.icon === `img:${c.id}`).length + labels.filter((l) => l.icon === `img:${c.id}`).length; return <div key={c.id} className="crow wide" role="group" aria-label={c.name}><img className="cimg" src={c.data} width={22} height={22} alt="" /><input aria-label={`Name of ${c.name}`} defaultValue={c.name} key={c.name} maxLength={30} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== c.name) put(st.customIcons.map((x) => (x.id === c.id ? { ...x, name: e.target.value.trim() } : x))) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /><small>{used ? `used ${used}×` : ''}</small><button className="ib sm" aria-label={`Delete ${c.name}`} onClick={() => put(st.customIcons.filter((x) => x.id !== c.id))}><Icon n="trash" size={13} /></button></div> })}
+        {!st.customIcons.length && <p className="hint">Add a PNG, JPEG, SVG, WebP or GIF. It becomes a small icon for tabs, stored with your setup and included in backups and exports.</p>}</section>
+        <section className="lgroup" aria-label="Symbols"><header><h5>Symbols</h5></header><div className="igrid">{Object.entries(symbolNames).map(([id, n]) => <span key={id} className="ipick" title={n}><Mark icon={`sym:${id}`} color="blue" size={18} /></span>)}</div></section></div>
+      : <div className="list tall">{COLOR_ROWS.slice(0, 4).map((r) => <section key={r} className="lgroup" aria-label={r}><header><h5>{r}</h5></header><div className="cgrid">{BUILTIN_COLORS.filter((c) => c.group === r).map((c) => { const on = !st.colorPrefs.hidden.includes(c.id); return <div key={c.id} className="crow" role="group" aria-label={c.name}><span className="cm cm-sw" style={{ background: cssFill(c) }} /><span className="name">{c.name}</span><EmojiBox label={`Emoji of ${c.name}`} value={st.colorPrefs.emojis[c.id] ?? c.emoji} onSave={(v) => { const e = { ...st.colorPrefs.emojis }; if (!v || v === c.emoji) delete e[c.id]; else e[c.id] = v; prefs({ emojis: e }) }} /><input type="checkbox" role="switch" aria-label={`Show ${c.name}`} checked={on} onChange={(e) => hide(c.id, e.target.checked)} /></div> })}</div></section>)}
+        <section className="lgroup" aria-label="Custom"><header><h5>Custom</h5><button className="mini" onClick={() => custom([...st.customColors, { id: letters(), name: 'My color', value: '#5b5bd6', emoji: '🔷' }])}>Add color</button></header>
+          {st.customColors.map((c, i) => { const put = (p: Partial<typeof c>) => custom(st.customColors.map((x, k) => (k === i ? { ...x, ...p } : x))); return <div key={c.id} className="crow wide" role="group" aria-label={c.name}><span className="cm cm-sw" style={{ background: cssFill({ ...c, group: 'Custom' }) }} />
+            <input aria-label={`Name of ${c.name}`} defaultValue={c.name} key={c.name} maxLength={30} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== c.name) put({ name: e.target.value.trim() }) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+            <select aria-label={`Kind of ${c.name}`} value={c.gradient ? 'gradient' : 'solid'} onChange={(e) => e.target.value === 'gradient' ? put({ gradient: [c.value ?? '#5b5bd6', '#d6336c'], value: undefined }) : put({ value: c.gradient?.[0] ?? '#5b5bd6', gradient: undefined })}><option value="solid">Solid</option><option value="gradient">Gradient</option></select>
+            <input type="color" aria-label={`First color of ${c.name}`} value={c.gradient?.[0] ?? c.value ?? '#5b5bd6'} onChange={(e) => c.gradient ? put({ gradient: [e.target.value, c.gradient[1]] }) : put({ value: e.target.value })} />{c.gradient && <input type="color" aria-label={`Second color of ${c.name}`} value={c.gradient[1]} onChange={(e) => put({ gradient: [c.gradient![0], e.target.value] })} />}
+            <EmojiBox label={`Emoji of ${c.name}`} value={c.emoji} onSave={(v) => put({ emoji: v })} /><input type="checkbox" role="switch" aria-label={`Show ${c.name}`} checked={!st.colorPrefs.hidden.includes(c.id)} onChange={(e) => hide(c.id, e.target.checked)} /><button className="ib sm" aria-label={`Delete ${c.name}`} onClick={() => custom(st.customColors.filter((x) => x.id !== c.id))}><Icon n="trash" size={13} /></button></div> })}
+          {!st.customColors.length && <p className="hint">Add your own, solid or a two-color gradient.</p>}</section></div>}
     </Modal>
   )
 }
@@ -156,11 +157,6 @@ function Broadcast({ tabIds }: { tabIds: string[] }) {
     </Modal>
   )
 }
-function Note({ tabId }: { tabId: string }) {
-  const t = useUI((s) => s.state.tabs.find((x) => x.id === tabId)), [v, setV] = useState(t?.note ?? '')
-  const save = () => { void op({ op: 'tab.update', ids: [tabId], patch: { note: v.slice(0, 5000) } }); close() }
-  return <Modal title="Tab note" foot={<button className="primary" onClick={save}>Save (⌘↩)</button>}><textarea rows={7} aria-label="Note" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && e.metaKey) save() }} /></Modal>
-}
 function Worktree({ spaceId }: { spaceId: string }) {
   const [b, setB] = useState(''), [base, setBase] = useState(''), [start, setStart] = useState(true), [busy, setBusy] = useState(false)
   const go = async () => { setBusy(true); try { const r = await call('worktree.create', { spaceId, branch: b.trim(), base: base.trim() || undefined, ...(start ? { launch: {} } : {}) }); close(); set({ spaceId: r.spaceId }); if (r.tabId) goTab(r.tabId) } catch (e) { fail(e); setBusy(false) } }
@@ -198,13 +194,12 @@ export function Overlays() {
     case 'palette': return <Palette />
     case 'inbox': return <Inbox />
     case 'confirm': return <Confirm o={o} />
-    case 'labels': return o.tabIds?.length ? <LabelPicker tabIds={o.tabIds} /> : <Labels />
+    case 'labels': return <Labels />
     case 'choose': return <Choose o={o} />
     case 'icon': return <IconFor tabIds={o.tabIds} />
     case 'resume': return <Resume />
     case 'queue': return <Queue tabId={o.tabId} />
     case 'broadcast': return <Broadcast tabIds={o.tabIds} />
-    case 'note': return <Note tabId={o.tabId} />
     case 'worktree': return <Worktree spaceId={o.spaceId} />
     case 'snippets': return <Snippets />
     case 'settings': return <SettingsPanel start={o.section} />

@@ -1,7 +1,7 @@
 import type { z } from 'zod'
 import { Group, Label, Profile, Settings, Snippet, Space, State, STATE_VERSION, Tab, TerminalMeta, ClosedTab } from './model'
 import { isObj, keepUnknown } from './keep'
-import { leaves, normalize } from './tabOps'
+import { alignLabels, leaves, normalize } from './tabOps'
 
 /** Raised only when older versions could misread newer data. `version` stays 1 so 0.1.x can still open the file. */
 export const SCHEMA = 2
@@ -71,6 +71,8 @@ export function readState(raw: unknown): ReadResult {
   }
   if (isObj(raw.ui)) s.ui = raw.ui
   s.labelsSeeded = raw.labelsSeeded === true
+  s.labelsAligned = true
+  if (raw.labelsAligned !== true) alignLabels(s)
   if (typeof raw.savedBy === 'string') s.savedBy = raw.savedBy
   if (typeof raw.deviceId === 'string' && /^[a-z0-9]{4,20}$/.test(raw.deviceId)) s.deviceId = raw.deviceId
   // A tab whose space is missing would otherwise vanish when tabs are put in order.

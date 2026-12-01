@@ -196,7 +196,8 @@ function createWindow() {
     vibrancy: 'sidebar', backgroundColor: '#00000000', show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false }
   })
-  win.once('ready-to-show', () => win?.show())
+  // Test instances open behind whatever the person is doing.
+  win.once('ready-to-show', () => (TEST ? win?.showInactive() : win?.show()))
   win.webContents.setWindowOpenHandler(({ url }) => { if (safeUrl(url)) void shell.openExternal(url); return { action: 'deny' } })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_w, p, cb) => cb(p === 'clipboard-sanitized-write'))
@@ -287,6 +288,7 @@ app.on('before-quit', () => {
 })
 app.on('window-all-closed', () => {})
 nativeTheme.on('updated', () => { void client?.call('appearance', { dark: isDark() }).catch(() => {}); send('dark', isDark()) })
+if (TEST) app.setActivationPolicy?.('accessory')
 void app.whenReady().then(async () => {
   buildMenu()
   if (!TEST) {

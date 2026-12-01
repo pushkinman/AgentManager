@@ -13,9 +13,10 @@ export function leadingEmoji(text: string): string | null {
   if (g.length > 32) return null
   return /^(?:\p{Regional_Indicator}{2}|[0-9#*]️?⃣)$/u.test(g) || /\p{Extended_Pictographic}/u.test(g) ? g : null
 }
-/** An icon is one emoji, or `sym:` plus a known symbol id. Anything else is refused. */
+/** An icon is one emoji, `sym:` plus a known symbol id, or `img:` plus one of your own pictures. Anything else is refused. */
 export function cleanIcon(v: unknown): string | null {
   if (typeof v !== 'string') return null
+  if (v.startsWith('img:')) return /^img:[a-z]{4,20}$/.test(v) ? v : null
   if (v.startsWith('sym:')) return Object.hasOwn(SYMBOLS, v.slice(4)) ? v : null
   const e = leadingEmoji(v)
   return e && e === v.trim() ? e : null
@@ -25,7 +26,7 @@ export function splitIcon(text: string): { icon: string | null; name: string } {
   const t = text.trim(), e = leadingEmoji(t)
   return e ? { icon: e, name: t.slice(e.length).trim() } : { icon: null, name: t }
 }
-export const iconText = (icon: string | null | undefined) => (!icon || icon.startsWith('sym:') ? '' : icon)
+export const iconText = (icon: string | null | undefined) => (!icon || /^(sym|img):/.test(icon) ? '' : icon)
 
 /** The label sets TabMarks ships: emoji, text, color and group. */
 export const DEFAULT_LABELS: readonly (readonly [icon: string, name: string, color: string, group: string])[] = [

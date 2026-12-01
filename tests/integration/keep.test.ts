@@ -39,7 +39,7 @@ async function build() {
   const pane = leaves(d.store.state.tabs.find((t) => t.id === b.tabId)!.root)[0]!.id
   await c.call('pane.split', { tabId: b.tabId, pane, dir: 'col', kind: 'shell' })
   await op({ op: 'space.rename', id: s1, name: 'Work' }, { op: 'space.update', id: s2, patch: { color: '#abcdef' } }, { op: 'group.create', id: 'g', tabIds: [a.tabId], name: 'Backend', color: 'pink' },
-    { op: 'label.save', label: { id: 'fox', name: 'Fox', color: 'violet', icon: '🦊', group: 'Animals' } }, { op: 'tab.label', ids: [a.tabId, x.tabId], labelId: 'fox', on: true }, { op: 'tab.update', ids: [a.tabId], patch: { color: 'teal', icon: 'sym:rocket', note: 'remember', muted: true } },
+    { op: 'label.save', label: { id: 'fox', name: 'Fox', color: 'violet', icon: '🦊', group: 'Animals', colorId: null, iconStyle: null, symbol: null } }, { op: 'tab.label', ids: [a.tabId, x.tabId], labelId: 'fox', on: true }, { op: 'tab.update', ids: [a.tabId], patch: { color: 'teal', icon: 'sym:rocket', note: 'remember', muted: true } },
     { op: 'tab.pin', ids: [x.tabId], pinned: true }, { op: 'profile.save', profile: { id: 'p', name: 'Pre', model: 'opus', permissionMode: 'plan', prompt: 'go' } }, { op: 'snippet.save', snippet: { id: 'sn', name: 'Snip', text: 'text' } },
     { op: 'settings', patch: { fontSize: 18, keys: { find: 'Cmd+Y' }, remindMinutes: 4 } }, { op: 'ui', patch: { density: 'compact', tabPos: 'top', folded: [s2] } })
   return { s1, s2, a, b, x }
@@ -95,7 +95,7 @@ describe('restarts', () => {
   })
   it('refuses values it could not read back', async () => {
     const { s1 } = await build(); const was = JSON.stringify(d.store.state)
-    for (const o of [{ op: 'space.update', id: s1, patch: { color: 'rgb(1,2,3)' } }, { op: 'label.save', label: { id: 'z', name: 'Z', color: 'Dark Red', icon: null, group: 'G' } }, { op: 'tab.update', ids: [d.store.state.tabs[0]!.id], patch: { note: 5 as never } }] as Op[]) await expect(op(o)).rejects.toThrow()
+    for (const o of [{ op: 'space.update', id: s1, patch: { color: 'rgb(1,2,3)' } }, { op: 'label.save', label: { id: 'z', name: 'Z', color: 'Dark Red', icon: null, group: 'G', colorId: null, iconStyle: null, symbol: null } }, { op: 'tab.update', ids: [d.store.state.tabs[0]!.id], patch: { note: 5 as never } }] as Op[]) await expect(op(o)).rejects.toThrow()
     expect(JSON.stringify(d.store.state)).toBe(was)
   })
 })
@@ -170,7 +170,7 @@ describe('export and import', () => {
   })
   it('adding to an existing setup changes nothing that is there, and adding twice does not merge tabs away', async () => {
     const { a } = await build(); await c.call('data.export', { file: out(), conversations: false }); await reboot('two')
-    const s = await space(); const t = await c.call('tab.create', { spaceId: s, kind: 'shell', name: 'Mine' }); await op({ op: 'label.save', label: { id: 'fox', name: 'Other', color: 'red', icon: null, group: 'General' } }, { op: 'tab.label', ids: [t.tabId], labelId: 'fox', on: true })
+    const s = await space(); const t = await c.call('tab.create', { spaceId: s, kind: 'shell', name: 'Mine' }); await op({ op: 'label.save', label: { id: 'fox', name: 'Other', color: 'red', icon: null, group: 'General', colorId: null, iconStyle: null, symbol: null } }, { op: 'tab.label', ids: [t.tabId], labelId: 'fox', on: true })
     await c.call('data.import', { file: out(), mode: 'merge' }); let st = d.store.state
     expect(st.tabs.map((x) => x.name).sort()).toEqual(['Alpha', 'Beta', 'Gamma', 'Mine']); expect(st.spaces).toHaveLength(2); expect(st.labels.filter((l) => l.name === 'Bug')).toHaveLength(1)
     const nameOf = (n: string) => st.tabs.find((x) => x.name === n)!.labelIds.map((l) => st.labels.find((y) => y.id === l)!.name)
@@ -215,7 +215,7 @@ it('the real service process, killed outright again and again, keeps every confi
   try {
     let [p, k] = await run(); const sp = (await k.call('space.create', { path: join(home, 'repo'), empty: true })).spaceId; let confirmed = 0
     for (let i = 1; i <= 8; i++) {
-      await k.call('op', { ops: [{ op: 'space.rename', id: sp, name: `n${i}` }, { op: 'label.save', label: { id: 'k' + i, name: 'K' + i, color: 'red', icon: null, group: 'G' } }] })
+      await k.call('op', { ops: [{ op: 'space.rename', id: sp, name: `n${i}` }, { op: 'label.save', label: { id: 'k' + i, name: 'K' + i, color: 'red', icon: null, group: 'G', colorId: null, iconStyle: null, symbol: null } }] })
       await new Promise((r) => setTimeout(r, 420)); confirmed = i
       p.kill('SIGKILL'); await new Promise((r) => p.once('exit', r)); k.close(); [p, k] = await run()
       const s = (await k.call('snapshot', {})).state; expect(s.spaces[0]!.name).toBe(`n${confirmed}`); expect(s.labels.filter((l) => l.group === 'G')).toHaveLength(confirmed)

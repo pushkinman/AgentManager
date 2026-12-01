@@ -37,7 +37,7 @@ export function TerminalView({ id, active }: { id: string; active: boolean }) {
     const el = host.current!, st = ui().state.settings
     const t = new XTerm({
       fontFamily: st.fontFamily, fontSize: st.fontSize, scrollback: st.scrollback, theme: isDark ? DARK : LIGHT, allowProposedApi: true,
-      cursorBlink: true, cursorStyle: 'bar', cursorWidth: 2, cursorInactiveStyle: 'none', lineHeight: 1.2, minimumContrastRatio: 3,
+      macOptionIsMeta: st.optionKey !== 'symbols', cursorBlink: true, cursorStyle: 'bar', cursorWidth: 2, cursorInactiveStyle: 'none', lineHeight: 1.2, minimumContrastRatio: 3,
       linkHandler: { activate: (e, u) => { if (e.metaKey) void window.am.openUrl(u) }, allowNonHttpProtocols: false }
     })
     const fit = new FitAddon(), search = new SearchAddon()
@@ -66,6 +66,8 @@ export function TerminalView({ id, active }: { id: string; active: boolean }) {
       }
     }))
     t.attachCustomKeyEventHandler((e) => {
+      // Which Option key is down is only known when it goes down.
+      if (e.key === 'Alt' && e.type === 'keydown') t.options.macOptionIsMeta = { meta: true, symbols: false, left: e.location !== 2 }[ui().state.settings.optionKey ?? 'meta']
       if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
         // Claude Code reads ESC+CR as "newline"; plain Enter would submit.
         if (e.type === 'keydown') { e.preventDefault(); write('\x1b\r') }
@@ -134,8 +136,9 @@ export function TerminalView({ id, active }: { id: string; active: boolean }) {
     if (!t) return
     t.options.theme = isDark ? DARK : LIGHT
     t.options.fontFamily = settings.fontFamily; t.options.fontSize = settings.fontSize; t.options.scrollback = settings.scrollback
+    t.options.macOptionIsMeta = (settings.optionKey ?? 'meta') !== 'symbols'
     ;(host.current as any)?.__refit?.()
-  }, [isDark, settings.fontFamily, settings.fontSize, settings.scrollback])
+  }, [isDark, settings.fontFamily, settings.fontSize, settings.scrollback, settings.optionKey])
   const overlay = useUI((s) => !!s.card || (!!s.overlay && s.overlay.kind !== 'peek')), editing = useUI((s) => s.editing), find = useUI((s) => s.find)
   useEffect(() => {
     const f = () => { if (active && ui().find !== id) ref.current?.focus() }

@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { PALETTE, type Status } from '@shared/model'
+import type { Status } from '@shared/model'
 import { set, useUI, type MenuItem } from '../stores/store'
-import { hex } from '../themes/colors'
 import { Icon, Kbd } from './icons'
+import { ColorGrid } from './marks'
 
 const WORDS: Record<Status, string> = { blocked: 'Needs you', error: 'Error', done: 'Finished', working: 'Working', idle: 'Idle', exited: 'Exited', none: 'Terminal' }
 export const statusWord = (s: Status) => WORDS[s]
@@ -40,17 +40,7 @@ export function InlineRename({ value, onSave, label }: { value: string; onSave: 
   )
 }
 
-export function Swatches({ value, onPick, allowNone = true }: { value: string | null; onPick: (c: string | null) => void; allowNone?: boolean }) {
-  return (
-    <div className="swatches" role="group" aria-label="Color">
-      {allowNone && <button className={`sw none ${value === null ? 'on' : ''}`} title="No color" aria-label="No color" onClick={() => onPick(null)} />}
-      {PALETTE.map((c) => <button key={c} className={`sw ${value === c ? 'on' : ''}`} style={{ background: hex(c) }} title={c} aria-label={c} aria-pressed={value === c} onClick={() => onPick(c)} />)}
-      <label className={`sw custom ${value?.startsWith('#') ? 'on' : ''}`} title="Custom color" style={value?.startsWith('#') ? { background: value } : {}}>
-        <input type="color" aria-label="Custom color" value={value?.startsWith('#') ? value : '#5a9bea'} onChange={(e) => onPick(e.target.value)} />
-      </label>
-    </div>
-  )
-}
+export { ColorGrid as Swatches } from './marks'
 
 export function Modal({ title, children, wide, bare, onClose, foot }: { title: string; children: ReactNode; wide?: boolean; bare?: boolean; onClose?: () => void; foot?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -81,11 +71,19 @@ export function openMenu(e: { clientX: number; clientY: number; preventDefault()
   e.preventDefault(); e.stopPropagation()
   set({ menu: { x: e.clientX, y: e.clientY, items } })
 }
+/** Submenus are placed against the window, so a scrolling menu cannot clip them. */
+function place(e: React.SyntheticEvent<HTMLElement>) {
+  const host = e.currentTarget, sub = host.querySelector<HTMLElement>(':scope > .sub')
+  if (!sub) return
+  const r = host.getBoundingClientRect(), w = sub.offsetWidth || 200, h = sub.offsetHeight || 200
+  sub.style.left = `${r.right + 2 + w < innerWidth ? r.right + 2 : Math.max(4, r.left - w - 2)}px`
+  sub.style.top = `${Math.max(8, Math.min(r.top - 6, innerHeight - h - 8))}px`
+}
 function Items({ items }: { items: MenuItem[] }) {
   const run = (f?: () => void) => { set({ menu: null }); f?.() }
-  return <>{items.map((m, i) => m.swatches ? <Swatches key={i} value={m.current ?? null} onPick={(c) => run(() => m.onColor!(c))} />
+  return <>{items.map((m, i) => m.swatches ? <ColorGrid key={i} value={m.current ?? null} clear={!m.keep} onPick={(c) => run(() => m.onColor!(c))} />
     : !m.label ? <hr key={i} />
-    : m.sub ? <div key={i} className="has-sub" tabIndex={0} role="menuitem" aria-haspopup="true"><span className="tick">{m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span><Icon n="chevron" size={12} /><div className="menu sub" role="menu"><Items items={m.sub} /></div></div>
+    : m.sub ? <div key={i} className="has-sub" tabIndex={0} role="menuitem" aria-haspopup="true" onMouseEnter={place} onFocus={place}><span className="tick">{m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span><Icon n="chevron" size={12} /><div className="menu sub" role="menu"><Items items={m.sub} /></div></div>
     : <button key={i} role="menuitem" disabled={m.disabled} className={m.danger ? 'danger' : ''} onClick={() => run(m.run)}><span className="tick">{m.checked ? <Icon n="check" size={13} /> : m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span>{m.key && <Kbd k={m.key} />}</button>)}</>
 }
 export function ContextMenu() {

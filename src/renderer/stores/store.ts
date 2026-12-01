@@ -6,10 +6,10 @@ import type { UpdateInfo } from '@shared/update'
 import { call } from '../api'
 
 export interface Toast { id: number; title: string; subtitle?: string; body?: string; kind: string; tabId?: string; terminalId?: string }
-export interface MenuItem { label?: string; key?: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean; swatches?: boolean; current?: string | null; onColor?: (c: string | null) => void; sub?: MenuItem[]; run?: () => void }
+export interface MenuItem { label?: string; key?: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean; swatches?: boolean; keep?: boolean; current?: string | null; onColor?: (c: string | null) => void; sub?: MenuItem[]; run?: () => void }
 export type Overlay =
   | { kind: 'palette' } | { kind: 'inbox' } | { kind: 'settings'; section?: string } | { kind: 'labels'; tabIds?: string[] }
-  | { kind: 'icon'; tabIds: string[] } | { kind: 'resume' } | { kind: 'queue'; tabId: string } | { kind: 'broadcast'; tabIds: string[] } | { kind: 'note'; tabId: string }
+  | { kind: 'icon'; tabIds: string[] } | { kind: 'resume' } | { kind: 'queue'; tabId: string } | { kind: 'broadcast'; tabIds: string[] }
   | { kind: 'worktree'; spaceId: string } | { kind: 'snippets' } | { kind: 'peek'; terminalId: string }
   | { kind: 'confirm'; title: string; body: string; action: string; run: () => void }
   | { kind: 'choose'; title: string; body: string; options: { label: string; danger?: boolean; run: () => void }[] }
@@ -19,17 +19,17 @@ interface UI {
   ready: boolean; up: boolean; state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo>
   spaceId: string | null; tabBySpace: Record<string, string>; selected: string[]; editing: string | null
   overlay: Overlay | null; menu: { x: number; y: number; items: MenuItem[] } | null; toasts: Toast[]
-  sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; labelStyle: 'full' | 'icon' | 'text'; folded: string[]; compose: boolean; card: { tabId: string; x: number; y: number } | null; update: UpdateInfo | null; health: Health | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
+  sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; folded: string[]; compose: boolean; card: { tabId: string; x: number; y: number; note?: boolean } | null; marks: { ids: string[]; view: 'mark' | 'tabs' | 'settings'; x: number; y: number } | null; update: UpdateInfo | null; health: Health | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
 }
 const KEY = 'am.ui'
 /** View choices are kept by the service with everything else. The browser copy only avoids a flash at startup. */
-const PREFS = ['spaceId', 'tabBySpace', 'sidebar', 'sidebarWidth', 'changes', 'view', 'tabPos', 'density', 'glass', 'labelStyle', 'folded'] as const
+const PREFS = ['spaceId', 'tabBySpace', 'sidebar', 'sidebarWidth', 'changes', 'view', 'tabPos', 'density', 'glass', 'folded'] as const
 const prefs = (s: UI) => Object.fromEntries(PREFS.map((k) => [k, s[k]]))
 const okPref: Record<(typeof PREFS)[number], (v: unknown) => boolean> = {
   spaceId: (v) => v === null || typeof v === 'string', tabBySpace: (v) => !!v && typeof v === 'object' && Object.values(v).every((x) => typeof x === 'string'),
   sidebar: (v) => typeof v === 'boolean', changes: (v) => typeof v === 'boolean', glass: (v) => typeof v === 'boolean', sidebarWidth: (v) => typeof v === 'number' && v >= 180 && v <= 600,
   view: (v) => ['space', 'urgency', 'label'].includes(v as string), tabPos: (v) => ['side', 'top'].includes(v as string), density: (v) => ['cozy', 'compact'].includes(v as string),
-  labelStyle: (v) => ['full', 'icon', 'text'].includes(v as string), folded: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
+  folded: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
 }
 const goodPrefs = (v: Record<string, unknown>): Partial<UI> => Object.fromEntries(PREFS.filter((k) => k in v && okPref[k](v[k])).map((k) => [k, v[k]]))
 const load = (): Partial<UI> => { try { return goodPrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { return {} } }
@@ -39,7 +39,7 @@ const cachedAt = () => bootPrefsAt
 export const useUI = create<UI>(() => ({
   ready: false, up: false, state: emptyState(), runtime: {}, git: {}, spaceId: null, tabBySpace: {}, selected: [], editing: null,
   overlay: null, menu: null, toasts: [], sidebar: true, sidebarWidth: 276, changes: false, find: null, labelFilter: [],
-  view: 'space', tabPos: 'side', density: 'cozy', glass: false, labelStyle: 'full', folded: [], compose: false, card: null, update: null, health: null,
+  view: 'space', tabPos: 'side', density: 'cozy', glass: false, folded: [], compose: false, card: null, marks: null, update: null, health: null,
   focused: true, dark: matchMedia('(prefers-color-scheme: dark)').matches, flash: null, ...load()
 }))
 export const ui = useUI.getState
@@ -98,7 +98,7 @@ export const op = (...ops: Op[]) => guard(call('op', { ops }))
 /** Clicking a tab or space means "take me there", so typing should land in its terminal. */
 export const focusTerminal = () => setTimeout(() => {
   const s = ui()
-  if (!s.editing && !s.overlay && !s.card && !s.menu && !s.compose) termBus.dispatchEvent(new Event('focus'))
+  if (!s.editing && !s.overlay && !s.card && !s.marks && !s.menu && !s.compose) termBus.dispatchEvent(new Event('focus'))
 }, 0)
 /** A create reply can arrive before the state that contains the new tab; go there once it does. */
 let pendingTab: string | null = null
@@ -182,7 +182,7 @@ export function movePaneFocus(dir: 'left' | 'right' | 'up' | 'down') {
 /** A service left running by an older version sends state without newer fields. */
 function fill(st: State): State {
   const d = emptyState().settings
-  return { ...st, settings: { ...d, ...st.settings }, closed: st.closed ?? [], ui: st.ui ?? {}, labels: st.labels.map((l) => ({ ...l, icon: l.icon ?? null, group: l.group ?? 'General' })) }
+  return { ...st, settings: { ...d, ...st.settings }, closed: st.closed ?? [], ui: st.ui ?? {}, labels: st.labels.map((l) => ({ ...l, icon: l.icon ?? null, group: l.group ?? 'General', colorId: l.colorId ?? null, iconStyle: l.iconStyle ?? null, symbol: l.symbol ?? null })), tabs: st.tabs.map((t) => ({ ...t, customLabel: t.customLabel ?? '', colorSource: t.colorSource ?? null })) }
 }
 export const termBus = new EventTarget()
 function applyBoot(d: any) {
@@ -228,9 +228,28 @@ export function start(run: (id: string) => void) {
 export const compose = (spaceId?: string) => set((s) => ({ compose: true, overlay: null, card: null, spaceId: spaceId ?? s.spaceId }))
 export const goSpace = (id: string) => { set((s) => ({ spaceId: id, selected: [], compose: false, folded: s.folded.filter((x) => x !== id) })); focusTerminal() }
 export const foldSpace = (id: string) => set((s) => ({ folded: s.folded.includes(id) ? s.folded.filter((x) => x !== id) : [...s.folded, id] }))
-export const openCard = (tabId: string, at: DOMRect | { right: number; top: number }) => set({ card: { tabId, x: at.right + 8, y: at.top }, menu: null })
+export const openCard = (tabId: string, at: DOMRect | { right: number; top: number }, note = false) => set({ card: { tabId, x: at.right + 8, y: at.top, note }, menu: null, marks: null })
+export const openNote = (tabId: string) => { const r = document.querySelector(`[data-tab="${tabId}"]`)?.getBoundingClientRect(); openCard(tabId, r ?? { right: 300, top: 60 }, true) }
 /** The pane that best explains a tab's status. */
 export function leadPane(t: Tab, rt: Record<string, Runtime>): Runtime | null {
   return leaves(t.root).map((l) => rt[l.terminalId]).filter((r): r is Runtime => !!r).sort((a, b) => urgency(a.status) - urgency(b.status))[0] ?? null
 }
 export const reasonOf = (r: Runtime | null) => !r ? null : r.status === 'blocked' || r.status === 'error' ? r.message ?? (r.status === 'blocked' ? 'Waiting for your answer' : 'The last turn failed') : r.status === 'done' ? r.lastMessage : null
+
+/** Renaming by double-click uses the tab first clicked, even if the list shifted before the second click. */
+let lastClick = { id: '', at: 0, x: 0, y: 0 }
+export function clickedTab(id: string, e: { clientX: number; clientY: number }) { lastClick = { id, at: performance.now(), x: e.clientX, y: e.clientY } }
+let renamedAt = -1000
+/** The browser's own double-click event follows, and may land on a different row by then. */
+export function afterSecondClick(e: MouseEvent) { if (performance.now() - renamedAt < 300) { e.preventDefault(); e.stopPropagation() } }
+/** Runs before any other click handler: the second click of a double-click renames, wherever it lands. */
+export function secondClick(e: MouseEvent) {
+  if (e.detail < 2 || e.button !== 0 || e.metaKey || e.shiftKey || e.altKey || !lastClick.id) return
+  if (performance.now() - lastClick.at > 700 || Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) > 8) return
+  if ((e.target as Element | null)?.closest('input,textarea,.ib')) return
+  e.preventDefault(); e.stopPropagation()
+  const id = lastClick.id
+  lastClick = { id: '', at: 0, x: 0, y: 0 }
+  renamedAt = performance.now()
+  set({ editing: `tab:${id}`, card: null, marks: null })
+}

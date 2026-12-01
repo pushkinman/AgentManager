@@ -4,6 +4,7 @@ import { DaemonClient } from '../shared/client'
 import { socketPath } from '../shared/paths'
 import type { Runtime, State, Tab } from '../shared/model'
 import { iconText, splitIcon } from '../shared/icons'
+import { setLabel } from '../shared/marks'
 import { leaves, rollupOf, spaceName, tabName, uid } from '../shared/tabOps'
 
 const HELP = `am: control AgentManager from a terminal
@@ -87,8 +88,8 @@ async function main() {
     case 'label': {
       const t = find(rest[0]), n = rest.slice(1).join(' ')
       let l = state.labels.find((x) => x.name.toLowerCase() === n.toLowerCase())
-      if (!l) { if (opt.off) throw new Error(`No label "${n}"`); const t2 = splitIcon(n); l = state.labels.find((x) => x.name.toLowerCase() === t2.name.toLowerCase()) ?? { id: uid(), name: t2.name || n, color: String(opt.color ?? 'blue'), icon: opt.icon ? String(opt.icon) : t2.icon, group: 'General' }; await c.call('op', { ops: [{ op: 'label.save', label: l }] }) }
-      await c.call('op', { ops: [{ op: 'tab.label', ids: [t.id], labelId: l.id, on: !opt.off }] }); print({ ok: true }, 'ok'); break
+      if (!l) { if (opt.off) throw new Error(`No label "${n}"`); const t2 = splitIcon(n); l = state.labels.find((x) => x.name.toLowerCase() === t2.name.toLowerCase()) ?? { id: uid(), name: t2.name || n, color: 'blue', icon: opt.icon ? String(opt.icon) : t2.icon, group: 'General', colorId: opt.color ? String(opt.color) : null, iconStyle: null, symbol: null }; await c.call('op', { ops: [{ op: 'label.save', label: l }] }) }
+      ({ state } = await c.call('snapshot', {})); await c.call('op', { ops: setLabel([state.tabs.find((x) => x.id === t.id)!], state, opt.off ? null : l.id) }); print({ ok: true }, 'ok'); break
     }
     case 'notify': await c.call('notify', { id: process.env.AM_TERMINAL_ID, text: rest.join(' ') }); print({ ok: true }, 'ok'); break
     default: throw new Error(`Unknown command ${cmd}. Try: am help`)

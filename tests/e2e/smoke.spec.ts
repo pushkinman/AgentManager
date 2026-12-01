@@ -19,7 +19,8 @@ test('boots, opens a Claude tab and renders it', async () => {
     await r.page.keyboard.type('hello there')
     await r.page.keyboard.press('Enter')
     await expect(r.page.locator('[data-tab] .st-working')).toBeVisible()
-    await expect(r.page.locator('[data-tab] .st-idle')).toBeVisible()
+    // Finished, or idle if the test window happens to be in front.
+    await expect(r.page.locator('[data-tab] :is(.st-idle, .st-done)')).toBeVisible()
     await r.page.screenshot({ path: 'test-results/smoke.png' })
     expect(r.errors).toEqual([])
   } finally { await r.dispose() }

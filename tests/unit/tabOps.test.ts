@@ -72,7 +72,7 @@ describe('pins and groups', () => {
 describe('labels', () => {
   it('merges without duplicates and deletes everywhere', () => {
     const s = state('a', 'b')
-    for (const id of ['x', 'y']) applyOp(s, { op: 'label.save', label: { id, name: id, color: 'red', icon: null, group: 'General' } })
+    for (const id of ['x', 'y']) applyOp(s, { op: 'label.save', label: { id, name: id, color: 'red', icon: null, group: 'General', colorId: null, iconStyle: null, symbol: null } })
     applyOp(s, { op: 'tab.label', ids: ['a', 'b'], labelId: 'x', on: true })
     applyOp(s, { op: 'tab.label', ids: ['a'], labelId: 'y', on: true })
     applyOp(s, { op: 'label.merge', from: 'x', into: 'y' })

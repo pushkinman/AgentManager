@@ -4,13 +4,14 @@ import '@xterm/xterm/css/xterm.css'
 import './styles.css'
 import { onKey, runCommand } from './stores/commands'
 import { call } from './api'
-import { activeTab, guard, set, start, useUI } from './stores/store'
+import { activeTab, afterSecondClick, guard, secondClick, set, start, useUI } from './stores/store'
 import { ContextMenu } from './components/bits'
 import { Changes } from './components/Changes'
 import { Overlays, Toasts } from './components/Overlays'
 import { Panes } from './components/Panes'
 import { Sidebar } from './components/Sidebar'
 import { Composer, EmptySpace, Welcome } from './components/Composer'
+import { MarksPanel } from './components/marks'
 import { TabCard } from './components/TabCard'
 import { Toolbar } from './components/Toolbar'
 
@@ -32,12 +33,14 @@ function App() {
           {s.changes && s.spaceId && !s.compose && <Changes />}
         </div>
       </main>
-      <Overlays /><TabCard /><ContextMenu /><Toasts />
+      <Overlays /><TabCard /><MarksPanel /><ContextMenu /><Toasts />
     </div>
   )
 }
 start(runCommand)
 addEventListener('keydown', onKey, true)
+addEventListener('click', secondClick, true)
+addEventListener('dblclick', afterSecondClick, true)
 addEventListener('dragover', (e) => e.preventDefault())
 addEventListener('drop', (e) => e.preventDefault())
 createRoot(document.getElementById('root')!).render(<App />)

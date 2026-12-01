@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { Space, Tab } from '@shared/model'
 import { rollup, urgency } from '@shared/status'
+import { colorById, cssSolid } from '@shared/marks'
 import { leaves, spaceName } from '@shared/tabOps'
 import { call } from '../api'
 import { keyOf, COMMANDS, pretty } from '../stores/commands'
 import { agents, compose, foldSpace, goSpace, goTab, goTerminal, guard, leadPane, nameOf, needsAttention, newTab, op, openSpace, reasonOf, set, spaceLabel, statusOf, ui, useUI, type MenuItem } from '../stores/store'
-import { hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, useNow } from './bits'
 import { Icon, IconButton, Kbd } from './icons'
 import { labelTitle, Mark } from './marks'
@@ -30,7 +30,7 @@ function spaceMenu(sp: Space): MenuItem[] {
     {},
     { label: 'Rename', icon: 'edit', run: () => set({ editing: `space:${sp.id}` }) },
     { label: 'Show in Finder', icon: 'folder', run: () => void window.am.reveal(sp.path) },
-    { swatches: true, current: sp.color, onColor: (c) => void op({ op: 'space.update', id: sp.id, patch: { color: c ?? 'slate' } }) },
+    { swatches: true, keep: true, current: sp.color, onColor: (c) => void op({ op: 'space.update', id: sp.id, patch: { color: c ?? 'gray' } }) },
     {},
     ...(sp.worktreeBranch ? [{ label: 'Remove worktree…', danger: true, run: () => set({ overlay: { kind: 'confirm', title: `Remove worktree "${sp.worktreeBranch}"?`, body: `Stops this space's programs and deletes the folder ${sp.path}. The branch is kept. Refused if there are uncommitted changes.`, action: 'Remove worktree', run: () => void guard(call('worktree.remove', { spaceId: sp.id })) } }) }] : []),
     { label: 'Close space', danger: true, run: () => set({ overlay: { kind: 'confirm', title: `Close space "${spaceName(sp)}"?`, body: `${mine.length} tab${mine.length === 1 ? '' : 's'} will close${busy ? `, stopping ${busy} running agent${busy === 1 ? '' : 's'}` : ''}. No files are deleted.`, action: 'Close space', run: () => void guard(call('space.close', { id: sp.id })) } }) }
@@ -69,7 +69,7 @@ function SpaceSection({ sp, i, dropAt, setDropAt }: { sp: Space; i: number; drop
           const id = e.dataTransfer.getData('application/x-am-space'), ids = JSON.parse(e.dataTransfer.getData(MIME_TAB) || '[]'), gid = e.dataTransfer.getData(MIME_GROUP)
           if (id && id !== sp.id) void op({ op: 'space.move', id, to: i }); else if (gid) void op({ op: 'group.space', id: gid, spaceId: sp.id }); else if (ids.length) void op({ op: 'tab.space', ids, spaceId: sp.id }, { op: 'tab.move', ids, before: null, groupId: null })
         }}>
-        <span className="mark" style={{ ['--mc' as string]: hex(sp.color) }}>{spaceName(sp).slice(0, 1).toUpperCase()}</span>
+        <span className="mark" style={{ ['--mc' as string]: cssSolid(colorById(s.state.settings, sp.color)) ?? '#8b8d98' }}>{spaceName(sp).slice(0, 1).toUpperCase()}</span>
         {s.editing === `space:${sp.id}` ? <InlineRename value={spaceName(sp)} label="Space name" onSave={(v) => void op({ op: 'space.rename', id: sp.id, name: v })} /> : <span className="name">{spaceName(sp)}</span>}
         {g?.branch && g.branch !== spaceName(sp) && <span className="branch">{g.branch}</span>}
         {!!g?.dirty && <span className="dirty" title={`${g.dirty} changed files`}>{g.dirty}</span>}
@@ -112,7 +112,7 @@ export function Sidebar() {
         <span>{{ space: 'Spaces', urgency: 'By urgency', label: 'By label' }[s.view]}</span><span className="spring" />
         {s.state.tabs.some((t) => t.labelIds.length > 0) && <IconButton n="filter" label="Filter by label" on={s.labelFilter.length > 0} onClick={(e) => openMenu(e, [
           ...s.state.labels.filter((l) => s.labelFilter.includes(l.id) || s.state.tabs.some((t) => t.labelIds.includes(l.id))).map((l): MenuItem => ({ label: labelTitle(l), checked: s.labelFilter.includes(l.id), run: () => set({ labelFilter: s.labelFilter.includes(l.id) ? s.labelFilter.filter((x) => x !== l.id) : [...s.labelFilter, l.id] }) })),
-          {}, { label: 'Show all tabs', disabled: !s.labelFilter.length, run: () => set({ labelFilter: [] }) }, { label: 'Manage labels…', icon: 'tag', run: () => set({ overlay: { kind: 'labels' } }) }])} />}
+          {}, { label: 'Show all tabs', disabled: !s.labelFilter.length, run: () => set({ labelFilter: [] }) }, { label: 'Labels, colors and icons…', icon: 'tag', run: () => set({ overlay: { kind: 'labels' } }) }])} />}
         <IconButton n="view" label="Arrange list" onClick={(e) => openMenu(e, (['space', 'urgency', 'label'] as const).map((v) => ({ label: { space: 'By space', urgency: 'By urgency', label: 'By label' }[v], checked: s.view === v, run: () => set({ view: v }) })))} />
         <IconButton n="folder" label="Open folder as space" hint={keyFor('space.new')} onClick={() => void openSpace()} />
       </div>
