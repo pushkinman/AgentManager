@@ -4,7 +4,7 @@ import { rollup } from '@shared/status'
 import { leaves, spaceName } from '@shared/tabOps'
 import { call } from '../api'
 import { fork, groupTabs } from '../stores/commands'
-import { activeTab, clickedTab, closeTabs, goTab, guard, leadPane, nameOf, op, openCard, openNote, reasonOf, set, spaceLabel, statusOf, targets, ui, useUI, type MenuItem } from '../stores/store'
+import { activeTab, clickedTab, closeTabs, goTab, guard, leadPane, nameOf, op, openCard, pickTabs, reasonOf, set, spaceLabel, statusOf, targets, ui, useUI, type MenuItem } from '../stores/store'
 import { fill, hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, statusWord, useNow } from './bits'
 import { Icon } from './icons'
@@ -20,15 +20,10 @@ export function tabMenu(t: Tab): MenuItem[] {
   const agent = leaves(t.root).map((l) => l.terminalId).find((id) => s.state.terminals[id]?.sessionId)
   const rowEl = () => document.querySelector(`[data-tab="${t.id}"]`)
   return [
-    ...(many ? [] : [
-      { label: 'Rename', icon: 'edit', key: 'F2', run: () => set({ editing: `tab:${t.id}` }) },
-      { label: 'Edit tab…', icon: 'palette', key: '⌘E', run: () => { const r = rowEl()?.getBoundingClientRect(); if (r) openCard(t.id, r) } }
-    ]),
+    ...(many ? [] : [{ label: 'Rename', icon: 'edit', key: 'F2', run: () => set({ editing: `tab:${t.id}` }) }]),
+    { label: many ? `Edit ${ids.length} tabs…` : 'Edit tab…', icon: 'palette', key: '⌘E', run: () => { const r = rowEl()?.getBoundingClientRect(); if (r) openCard(t.id, r) } },
     { label: t.pinned ? 'Unpin' : many ? `Pin ${ids.length} tabs` : 'Pin', icon: 'pin', run: () => void op({ op: 'tab.pin', ids, pinned: !t.pinned }) },
     {},
-    { swatches: true, current: t.color, onColor: (color) => void op({ op: 'tab.update', ids, patch: { color } }) },
-    { label: 'Labels…', icon: 'tag', key: '⌘L', run: () => set({ overlay: { kind: 'labels', tabIds: ids } }) },
-    { label: 'Emoji…', icon: 'spark', run: () => set({ overlay: { kind: 'icon', tabIds: ids } }) },
     { label: 'Group', icon: 'group', sub: [
       { label: many ? `New group from ${ids.length} tabs` : 'New group', run: () => groupTabs(ids) },
       ...groups.filter((g) => g.id !== t.groupId).map((g): MenuItem => ({ label: `Add to ${g.name}`, run: () => void op({ op: 'tab.move', ids, before: null, groupId: g.id }) })),
@@ -38,10 +33,8 @@ export function tabMenu(t: Tab): MenuItem[] {
     {},
     ...(many ? [{ label: `Send a prompt to ${ids.length} tabs…`, icon: 'broadcast', run: () => set({ overlay: { kind: 'broadcast', tabIds: ids } }) }] : [
       { label: 'Queue a prompt…', icon: 'queue', run: () => set({ overlay: { kind: 'queue', tabId: t.id } }) },
-      ...(agent ? [{ label: 'Fork conversation', icon: 'fork', run: () => void fork(agent) }] : []),
-      { label: 'Note', icon: 'note', run: () => openNote(t.id) }
+      ...(agent ? [{ label: 'Fork conversation', icon: 'fork', run: () => void fork(agent) }] : [])
     ]),
-    { label: t.muted ? 'Unmute notifications' : 'Mute notifications', icon: t.muted ? 'bell' : 'mute', run: () => void op({ op: 'tab.update', ids, patch: { muted: !t.muted } }) },
     { label: 'Put away until it needs you', icon: 'away', run: () => void op({ op: 'tab.update', ids, patch: { settled: true } }) },
     {},
     ...(many ? [] : [{ label: 'Close other tabs', run: () => closeTabs(ui().state.tabs.filter((x) => x.spaceId === t.spaceId && x.id !== t.id && !x.pinned && !x.settled).map((x) => x.id)) }]),
@@ -51,6 +44,7 @@ export function tabMenu(t: Tab): MenuItem[] {
 function groupMenu(g: Group): MenuItem[] {
   const s = ui(), mine = s.state.tabs.filter((t) => t.groupId === g.id).map((t) => t.id)
   return [
+    { label: mine.length === 1 ? 'Select its tab' : `Select its ${mine.length} tabs`, run: () => pickTabs(mine) },
     { label: 'Rename group', run: () => set({ editing: `group:${g.id}` }) },
     { label: g.pinned ? 'Unpin group' : 'Pin group', run: () => void op({ op: 'group.update', id: g.id, patch: { pinned: !g.pinned } }) },
     { label: g.collapsed ? 'Expand' : 'Collapse', run: () => void op({ op: 'group.update', id: g.id, patch: { collapsed: !g.collapsed } }) },
@@ -113,10 +107,11 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
   const editing = s.editing === `tab:${t.id}`
   const inline = strip || s.labelStyle === 'icon' ? labels.filter((l) => strip || l.icon) : []
   const below = labels.filter((l) => !inline.includes(l))
-  const second = !strip && (s.density === 'cozy' || status === 'blocked' || status === 'error') && (below.length > 0 || reason || showSpace || !!t.note.trim())
+  const second = !strip && (s.density === 'cozy' || status === 'blocked' || status === 'error') && (below.length > 0 || reason || showSpace)
+  const note = strip || s.density !== 'cozy' ? '' : t.note.trim().replace(/\s+/g, ' ')
   return (
     <div ref={ref} role="tab" aria-label={[name, statusWord(status), ...labels.map((l) => l.name)].join(', ')} aria-selected={on} tabIndex={on ? 0 : -1} data-tab={t.id} draggable={!editing}
-      className={`tab ${strip ? 'chip' : 'line'} ${on ? 'on' : ''} ${sel ? 'sel' : ''} ${t.pinned ? 'pinned' : ''} ${tint ? 'tinted' : ''} s-${status} ${drop?.id === t.id ? `drop-${drop.where}` : ''}`}
+      className={`tab ${strip ? 'chip' : 'line'} ${on ? 'on' : ''} ${sel ? 'picked' : ''} ${t.pinned ? 'pinned' : ''} ${tint ? 'tinted' : ''} ${t.color ? 'own' : ''} s-${status} ${drop?.id === t.id ? `drop-${drop.where}` : ''}`}
       style={{ ['--tc' as string]: fill(tint) }} title={[name, statusWord(status), labels.map(labelTitle).join('  '), reason, t.note].filter(Boolean).join('\n')}
       onClick={click} onAuxClick={(e) => { if (e.button === 1) closeTabs([t.id]) }}
       onKeyDown={(e) => {
@@ -133,13 +128,14 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
       <div className="tmain">
         <div className="l1">
           {editing ? <InlineRename value={name} label="Tab name" onSave={(v) => void op({ op: 'tab.rename', id: t.id, name: v })} /> : <span className="name">{name}</span>}
-          {inline.map((l) => <LabelPill key={l.id} l={l} />)}
+          {inline.map((l) => <LabelPill key={l.id} l={l} {...(strip ? { only: 'icon' as const } : {})} />)}
           {t.queue.length > 0 && <span className="meta" title={`${t.queue.length} queued`}><Icon n="queue" size={12} />{t.queue.length}</span>}
           {t.muted && <span className="meta" title="Muted"><Icon n="mute" size={12} /></span>}
           {t.pinned && <span className="meta" title="Pinned"><Icon n="pin" size={12} /></span>}
           {timed && <span className="time">{dur(now - timed.turnStartedAt!)}</span>}
         </div>
-        {second && <div className="l2">{below.map((l) => <LabelPill key={l.id} l={l} />)}{t.note.trim() && !reason && <span className="why noted"><Icon n="note" size={12} />{t.note.trim().replace(/\s+/g, ' ')}</span>}{showSpace && <span className="why where">{spaceLabel(t)}</span>}{reason && <span className="why">{reason}</span>}</div>}
+        {second && <div className="l2">{below.map((l) => <LabelPill key={l.id} l={l} />)}{showSpace && <span className="why where">{spaceLabel(t)}</span>}{reason && <span className="why">{reason}</span>}</div>}
+        {note && <div className="l3"><Icon n="note" size={12} /><span>{note}</span></div>}
       </div>
       {!editing && <span className="acts">
         {!strip && <button className="ib sm" aria-label={`Edit ${name}`} tabIndex={-1} onClick={(e) => { e.stopPropagation(); openCard(t.id, ref.current!.getBoundingClientRect()) }}><Icon n="more" size={14} /></button>}
@@ -151,10 +147,11 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
 
 export function GroupHead({ g, tabs, strip }: { g: Group; tabs: Tab[]; strip?: boolean }) {
   const s = useUI(), [over, setOver] = useState(false), status = rollup(tabs.map((t) => statusOf(t, s.runtime)))
-  const toggle = () => void op({ op: 'group.update', id: g.id, patch: { collapsed: !g.collapsed } })
+  const was = useRef(g.collapsed), fold = (collapsed: boolean) => void op({ op: 'group.update', id: g.id, patch: { collapsed } }), toggle = () => fold(!g.collapsed)
+  const all = tabs.length > 0 && tabs.every((t) => s.selected.includes(t.id)), pick = () => pickTabs(tabs.map((t) => t.id))
   return (
-    <div className={`gchip ${strip ? 'chip' : 'line'} ${over ? 'over' : ''}`} data-group={g.id} style={{ ['--gc' as string]: hex(g.color) }} draggable={s.editing !== `group:${g.id}`} role="button" tabIndex={0} aria-expanded={!g.collapsed}
-      title={`${g.name}: ${tabs.length} tabs, ${statusWord(status)}`} onClick={toggle} onDoubleClick={() => set({ editing: `group:${g.id}` })}
+    <div className={`gchip ${strip ? 'chip' : 'line'} ${over ? 'over' : ''} ${all ? 'picked' : ''}`} data-group={g.id} style={{ ['--gc' as string]: hex(g.color) }} draggable={s.editing !== `group:${g.id}`} role="button" tabIndex={0} aria-expanded={!g.collapsed}
+      title={`${g.name}: ${tabs.length} tabs, ${statusWord(status)}\n⌘-click selects them all`} onClick={(e) => { if (e.metaKey) pick(); else if (e.detail < 2) { was.current = g.collapsed; toggle() } }} onDoubleClick={(e) => { if (e.metaKey) return; fold(was.current); set({ editing: `group:${g.id}` }) }}
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle() } }}
       onContextMenu={(e) => openMenu(e, groupMenu(g))}
       onDragStart={(e) => { e.dataTransfer.setData(MIME_GROUP, g.id); e.dataTransfer.effectAllowed = 'move' }}

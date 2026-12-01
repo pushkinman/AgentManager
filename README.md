@@ -102,29 +102,36 @@ Everything else is in the palette: **⇧⌘P**.
 <img src="docs/media/edit.gif" alt="Double-clicking a tab renames it starting from its current name; the edit card then adds a note, a color and a label" width="100%">
 
 - **Rename:** double-click a tab. The box starts with the current name. Enter saves, Esc cancels, empty brings back the automatic title
-- **Edit card (⌘E):** name, color, emoji, labels, group, pin, alerts, and a note that saves as you type and shows under the tab
-- **Groups:** select tabs and press ⌘G, or drop one tab on another. They have a name, a color and a combined status, and collapse
+- **Edit card (⌘E):** name, color, emoji, labels, group, pin, alerts, and a note that saves as you type and has its own line under the tab
+- **Groups:** select tabs and press ⌘G, or drop one tab on another. They have a name, a color and a combined status, and collapse. A tab can keep its own color inside a group
 - **Pins:** keep tabs or whole groups in front
 - Tabs in the sidebar or along the top, arranged by space, by label or by urgency
 
+### Several at once
+
+<img src="docs/media/select.gif" alt="Command-clicking a group selects its tabs, one more tab is added, and the edit card colors and labels them all" width="100%">
+
+- **⌘-click** tabs, or a group's name for all of its tabs; ⇧-click for a range
+- A bar shows how many are selected: **edit** them together, **group** them, send one **prompt** to every agent among them, or **close** them
+
 ### Colors, labels and emoji
 
-<img src="docs/media/labels.gif" alt="Pressing Command L, typing a few letters to apply a label, switching label group, then coloring the tab from its menu" width="100%">
+<img src="docs/media/labels.gif" alt="Pressing Command L, typing a few letters to apply a label, switching category, then coloring the tab in its edit card" width="100%">
 
 - **24 colors** with gradients, or any color of your own, for tabs, groups and spaces
-- **23 labels** in 3 groups, each with its emoji and color. Press **⌘L**, type a few letters, press Enter
+- **23 labels** in 3 categories, each with its emoji and color. Press **⌘L**, type a few letters, press Enter
 - Any emoji for a tab
-- Create, edit, reorder, merge and delete labels and their groups; a group can allow one label at a time, such as a pull request's status
+- **Your own labels and categories** in Settings → Labels: create, edit, reorder, merge and delete. A category can allow one label at a time, such as a pull request's status
 - Filter or arrange tabs by label; show emoji, text or both
 
 <table>
   <tr>
-    <td width="31%"><img src="docs/media/card-light.png" alt="Edit card in the light theme with name, note, colors, emoji, labels and group"></td>
-    <td width="69%"><img src="docs/media/labels-light.png" alt="Label manager with labels, emoji and groups"></td>
+    <td width="31%"><img src="docs/media/card-light.png" alt="Edit card in the light theme with name, note, color circles, emoji, labels and group"></td>
+    <td width="69%"><img src="docs/media/labels-light.png" alt="Labels page in Settings, with categories, labels and emoji"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Edit tab</b> (⌘E)</sub></td>
-    <td align="center"><sub>Manage labels</sub></td>
+    <td align="center"><sub><b>Labels</b> in Settings</sub></td>
   </tr>
 </table>
 
@@ -144,7 +151,7 @@ Everything else is in the palette: **⇧⌘P**.
 
 - **Start Claude** (⇧⌘N) with a prompt, model, permission mode or a new git worktree, and save it as a preset
 - **Resume** past sessions (⇧⌘R), or fork a conversation into a new tab
-- **Queue a prompt** (⇧⌘Return) for when Claude is free, or send one to several selected tabs
+- **Queue a prompt** (⇧⌘Return) for when Claude is free
 - **Snippets** (⇧⌘S), a turn timer, context used, estimated cost, and your 5-hour and weekly limits when Claude reports them
 - A small command line: `am ls`, `new`, `send`, `read`, `wait`, `rename`, `label`, `notify`
 
@@ -264,7 +271,13 @@ Claude Code reports its state to the terminal with OSC 7501, and AgentManager an
 | `resources` | Hook scripts, zsh integration, updater script |
 | `tests` | Unit, integration and end-to-end tests, and the recorder for this page |
 
-**Ship a version:** commit on `main`, then `pnpm release patch` (or `minor`, `major`). Tests run locally, the tag is pushed, and GitHub tests again, builds, signs and publishes. Installed apps accept only releases signed with the release key (the `UPDATE_SIGNING_KEY` repository secret). If you change the service's API incompatibly, bump `PROTOCOL` in `src/shared/protocol.ts`.
+**Ship a version:** commit on `main`, then on the Mac that holds the release key:
+
+```bash
+pnpm release patch     # or minor, major; add --dry-run to try it without publishing
+```
+
+It clones the code into a temporary folder, runs every test, builds the app, tests that build (including an update from the published version), signs it, and publishes it as a GitHub release. If anything fails, nothing is pushed or published. If the upload itself is interrupted, `pnpm release resume` finishes it. GitHub only hosts the files; nothing is built there. It needs `gh`, signed in, and the key in `~/.agentmanager-release`. Installed apps accept only releases signed with that key. If you change the service's API incompatibly, bump `PROTOCOL` in `src/shared/protocol.ts`.
 
 </details>
 

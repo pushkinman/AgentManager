@@ -9,6 +9,7 @@ import { hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, useNow } from './bits'
 import { Icon, IconButton, Kbd } from './icons'
 import { labelTitle, Mark } from './marks'
+import { SelectionBar } from './SelectionBar'
 import { MIME_GROUP, MIME_TAB, TabItem, TabList, type Drop } from './TabItem'
 
 export const keyFor = (id: string) => { const c = COMMANDS.find((x) => x.id === id); return c ? pretty(keyOf(c)) : '' }
@@ -112,7 +113,7 @@ export function Sidebar() {
         <span>{{ space: 'Spaces', urgency: 'By urgency', label: 'By label' }[s.view]}</span><span className="spring" />
         {s.state.tabs.some((t) => t.labelIds.length > 0) && <IconButton n="filter" label="Filter by label" on={s.labelFilter.length > 0} onClick={(e) => openMenu(e, [
           ...s.state.labels.filter((l) => s.labelFilter.includes(l.id) || s.state.tabs.some((t) => t.labelIds.includes(l.id))).map((l): MenuItem => ({ label: labelTitle(l), checked: s.labelFilter.includes(l.id), run: () => set({ labelFilter: s.labelFilter.includes(l.id) ? s.labelFilter.filter((x) => x !== l.id) : [...s.labelFilter, l.id] }) })),
-          {}, { label: 'Show all tabs', disabled: !s.labelFilter.length, run: () => set({ labelFilter: [] }) }, { label: 'Manage labels…', icon: 'tag', run: () => set({ overlay: { kind: 'labels' } }) }])} />}
+          {}, { label: 'Show all tabs', disabled: !s.labelFilter.length, run: () => set({ labelFilter: [] }) }, { label: 'Manage labels…', icon: 'tag', run: () => set({ overlay: { kind: 'settings', section: 'Labels' } }) }])} />}
         <IconButton n="view" label="Arrange list" onClick={(e) => openMenu(e, (['space', 'urgency', 'label'] as const).map((v) => ({ label: { space: 'By space', urgency: 'By urgency', label: 'By label' }[v], checked: s.view === v, run: () => set({ view: v }) })))} />
         <IconButton n="folder" label="Open folder as space" hint={keyFor('space.new')} onClick={() => void openSpace()} />
       </div>
@@ -122,6 +123,7 @@ export function Sidebar() {
         {s.view === 'space' && s.tabPos === 'top' && <Flat rows={byUrgency} />}
         {s.view !== 'space' && !agentTabs.length && <p className="hint">No Claude tabs to show.</p>}
       </div>
+      <SelectionBar />
       {s.update?.state.kind === 'ready' && <div className="upd" role="status"><span className="col"><b>Version {s.update.state.version} is ready</b><span className="sub">Agents keep running</span></span><button className="primary" onClick={() => void guard(window.am.updateInstall())}>Restart</button></div>}
       <div className="sfoot">
         {meter ? <div className="limits" title="Plan usage reported by Claude Code">{([['5h', meter.fiveHourPct, meter.fiveHourResets], ['Week', meter.sevenDayPct, meter.sevenDayResets]] as const).map(([k, v, r]) => v !== undefined && <div key={k} className={v > 80 ? 'hot' : ''} title={r ? `Resets ${new Date(r * 1000).toLocaleString()}` : ''}><span>{k} <b>{Math.round(v)}%</b></span><i><i style={{ width: `${Math.min(100, v)}%` }} /></i></div>)}</div> : <span className="spring" />}

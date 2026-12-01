@@ -248,7 +248,8 @@ export function addDefaultLabels(s: State): void {
   const have = new Set(s.labels.map((l) => l.name.toLowerCase()))
   DEFAULT_LABELS.forEach(([icon, name, color, group], i) => { if (!have.has(name.toLowerCase())) s.labels.push({ id: `d${i}${uid()}`, name, color, icon, group }) })
 }
-export const labelGroups = (s: Pick<State, 'labels'>) => [...new Set(s.labels.map((l) => l.group))]
+/** Categories you arranged first, then any that only their labels name. */
+export const labelGroups = (s: Pick<State, 'labels'> & Partial<Pick<State, 'settings'>>) => [...new Set([...(s.settings?.labelGroups ?? []), ...s.labels.map((l) => l.group)])]
 
 /* ---------- names ---------- */
 export const spaceName = (s: Space) => s.name ?? (s.path.split('/').filter(Boolean).pop() || '/')

@@ -133,6 +133,8 @@ export const Settings = z.object({
   restoreScreens: z.boolean().default(true),
   /** Extra folder, such as one in iCloud Drive, that also receives backups. */
   backupDir: z.string().default(''),
+  /** Label categories in order, including empty ones. */
+  labelGroups: z.array(z.string().max(40)).max(100).default([]),
   /** Label groups where picking one replaces the others, such as a pull request's status. */
   exclusiveGroups: z.array(z.string()).default(['Pull requests']),
   keys: z.record(z.string(), z.string()).default({})

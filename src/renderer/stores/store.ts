@@ -9,7 +9,7 @@ import { call } from '../api'
 export interface Toast { id: number; title: string; subtitle?: string; body?: string; kind: string; tabId?: string; terminalId?: string }
 export interface MenuItem { label?: string; key?: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean; swatches?: boolean; current?: string | null; onColor?: (c: string | null) => void; sub?: MenuItem[]; run?: () => void }
 export type Overlay =
-  | { kind: 'palette' } | { kind: 'inbox' } | { kind: 'settings'; section?: string } | { kind: 'labels'; tabIds?: string[] }
+  | { kind: 'palette' } | { kind: 'inbox' } | { kind: 'settings'; section?: string } | { kind: 'labels'; tabIds: string[] }
   | { kind: 'icon'; tabIds: string[] } | { kind: 'resume' } | { kind: 'queue'; tabId: string } | { kind: 'broadcast'; tabIds: string[] }
   | { kind: 'worktree'; spaceId: string } | { kind: 'snippets' } | { kind: 'peek'; terminalId: string }
   | { kind: 'confirm'; title: string; body: string; action: string; run: () => void }
@@ -20,7 +20,7 @@ interface UI {
   ready: boolean; up: boolean; state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo>
   spaceId: string | null; tabBySpace: Record<string, string>; selected: string[]; editing: string | null
   overlay: Overlay | null; menu: { x: number; y: number; items: MenuItem[] } | null; toasts: Toast[]
-  sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; labelStyle: 'full' | 'icon' | 'text'; folded: string[]; compose: boolean; card: { tabId: string; x: number; y: number; note?: boolean } | null; update: UpdateInfo | null; health: Health | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
+  sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; labelStyle: 'full' | 'icon' | 'text'; folded: string[]; compose: boolean; card: { tabId: string; ids?: string[]; x: number; y: number; note?: boolean } | null; update: UpdateInfo | null; health: Health | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
 }
 const KEY = 'am.ui'
 /** View choices are kept by the service with everything else. The browser copy only avoids a flash at startup. */
@@ -124,6 +124,8 @@ export function goTerminal(id: string) {
 export const focusPane = (t: Tab, pane: string) => { if (t.focusedPane !== pane) void op({ op: 'tab.update', ids: [t.id], patch: { focusedPane: pane, ...(t.zoomedPane ? { zoomedPane: pane } : {}) } }) }
 
 /** The tab an action applies to: the multi-selection when it includes the clicked tab. */
+/** Adds these to the selection, or takes them out if they all are in it. */
+export const pickTabs = (ids: string[]) => set((s) => ({ selected: ids.every((i) => s.selected.includes(i)) ? s.selected.filter((i) => !ids.includes(i)) : [...new Set([...s.selected, ...ids])] }))
 export const targets = (id: string) => { const sel = ui().selected; return sel.includes(id) ? sel : [id] }
 
 export async function newTab(kind: 'shell' | 'claude', extra: Record<string, unknown> = {}) {
@@ -229,7 +231,7 @@ export function start(run: (id: string) => void) {
 export const compose = (spaceId?: string) => set((s) => ({ compose: true, overlay: null, card: null, spaceId: spaceId ?? s.spaceId }))
 export const goSpace = (id: string) => { set((s) => ({ spaceId: id, selected: [], compose: false, folded: s.folded.filter((x) => x !== id) })); focusTerminal() }
 export const foldSpace = (id: string) => set((s) => ({ folded: s.folded.includes(id) ? s.folded.filter((x) => x !== id) : [...s.folded, id] }))
-export const openCard = (tabId: string, at: DOMRect | { right: number; top: number }, note = false) => set({ card: { tabId, x: at.right + 8, y: at.top, note }, menu: null })
+export const openCard = (tabId: string, at: DOMRect | { right: number; top: number }, note = false) => set({ card: { tabId, ids: note ? [tabId] : targets(tabId), x: at.right + 8, y: at.top, note }, menu: null })
 export const openNote = (tabId: string) => { const r = document.querySelector(`[data-tab="${tabId}"]`)?.getBoundingClientRect(); openCard(tabId, r ?? { right: 300, top: 60 }, true) }
 /** The pane that best explains a tab's status. */
 export function leadPane(t: Tab, rt: Record<string, Runtime>): Runtime | null {

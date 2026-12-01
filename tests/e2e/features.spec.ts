@@ -76,11 +76,10 @@ test('drag and drop: reorder, drop onto a tab to group, drag out', async () => {
 })
 test('colors and labels: assign, bulk edit, filter, rename, delete; all survive a restart', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'), c = await r.tab(sp, 'C')
-  await chip(a.tabId).click({ button: 'right' })
-  await r.page.getByRole('button', { name: 'Teal' }).click()
+  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+e'); await r.page.getByRole('dialog', { name: 'Edit tab' }).getByRole('button', { name: 'Teal' }).click(); await r.page.keyboard.press('Escape')
   await expect.poll(async () => (await tabs())[0]!.color).toBe('teal')
   await chip(a.tabId).click(); await chip(b.tabId).click({ modifiers: ['Meta'] })
-  await menu(a.tabId, 'Labels…')
+  await r.page.keyboard.press('Meta+l')
   await expect(r.page.getByLabel('Find or add a label')).toBeFocused()
   await r.page.keyboard.type('🦊 urgent'); await r.page.keyboard.press('Enter')
   await expect.poll(async () => (await tabs()).map((t) => t.labelIds.length).join('')).toBe('110')
@@ -188,7 +187,7 @@ test('close asks first when an agent is working', async () => {
 test('every dialog opens and closes; light and dark look right', async () => {
   const a = await r.tab(sp, 'A', 'claude')
   await chip(a.tabId).click()
-  for (const [q, title] of [['settings', 'Settings'], ['resume', 'Resume a Claude session'], ['queue', 'Queue for A'], ['several', 'Send to several tabs'], ['snippets', 'Prompt snippets'], ['manage labels', 'Labels'], ['worktree', 'New git worktree'], ['color this', 'Tab color'], ['inbox', 'Inbox']] as const) {
+  for (const [q, title] of [['settings', 'Settings'], ['resume', 'Resume a Claude session'], ['queue', 'Queue for A'], ['several', 'Send to several tabs'], ['snippets', 'Prompt snippets'], ['manage labels', 'Settings'], ['worktree', 'New git worktree'], ['color this', 'Tab color'], ['inbox', 'Inbox']] as const) {
     await r.page.keyboard.press('Meta+Shift+p')
     await r.page.getByLabel('Search commands').fill(q); await r.page.keyboard.press('Enter')
     await expect(r.page.getByRole('dialog', { name: title, exact: true })).toBeVisible()
@@ -372,7 +371,8 @@ test('icon labels: starter sets, fast picker keys, one-at-a-time, display styles
 })
 test('tab emoji: pick, type any, refusal of text, remove, survive restart', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B')
-  await menu(a.tabId, 'Emoji…')
+  const emojiFor = async (id: string) => { await menu(id, /tabs/.test(await r.page.evaluate(() => String(document.querySelectorAll('.tab.picked').length > 1 && 'tabs'))) ? 'Edit 2 tabs…' : 'Edit tab…'); await r.page.locator('.card').getByRole('button', { name: /Add an emoji|Change|Set one/ }).click() }
+  await emojiFor(a.tabId)
   await r.page.getByRole('button', { name: '🔀', exact: true }).click()
   await expect(chip(a.tabId).locator('.tmark')).toHaveText('🔀')
   await r.page.getByLabel('Any emoji').fill('not emoji'); await expect(r.page.getByRole('alert')).toHaveText("That isn't an emoji.")
@@ -380,7 +380,7 @@ test('tab emoji: pick, type any, refusal of text, remove, survive restart', asyn
   await r.page.getByLabel('Any emoji').fill('👩🏽‍🚀'); await expect.poll(async () => (await tabs())[0]!.icon).toBe('👩🏽‍🚀')
   await r.page.keyboard.press('Escape')
   await chip(a.tabId).click(); await chip(b.tabId).click({ modifiers: ['Meta'] })
-  await menu(b.tabId, 'Emoji…'); await r.page.getByRole('button', { name: '🔥', exact: true }).click(); await r.page.keyboard.press('Escape')
+  await emojiFor(b.tabId); await r.page.getByRole('button', { name: '🔥', exact: true }).click(); await r.page.keyboard.press('Escape')
   await expect.poll(async () => (await tabs()).map((t) => t.icon)).toEqual(['🔥', '🔥'])
   await r.quit(); await r.launch()
   await expect(chip(b.tabId).locator('.tmark')).toHaveText('🔥')
@@ -388,34 +388,36 @@ test('tab emoji: pick, type any, refusal of text, remove, survive restart', asyn
   await r.page.getByRole('dialog', { name: 'Edit tab' }).getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(chip(b.tabId).locator('.tmark')).toHaveCount(0)
 })
-test('label manager: create, edit icon and group, reorder, one at a time, merge, delete, restore', async () => {
-  const a = await r.tab(sp, 'A'), labels = async () => (await r.state()).state.labels
-  await r.page.keyboard.press('Meta+Shift+p'); await r.page.getByLabel('Search commands').fill('manage labels'); await r.page.keyboard.press('Enter')
-  const d = r.page.getByRole('dialog', { name: 'Labels', exact: true })
-  await d.getByLabel('New label name').fill('🦊 Fox'); await d.getByLabel('Label group', { exact: true }).fill('Animals'); await d.getByRole('button', { name: 'Create' }).click()
-  await d.getByRole('group', { name: 'Label emoji' }).getByRole('button', { name: '⭐', exact: true }).click()
-  await d.getByRole('button', { name: 'Purple' }).click()
-  await d.getByRole('button', { name: 'Save' }).click()
-  await expect.poll(async () => (await labels()).find((l) => l.name === 'Fox')).toMatchObject({ icon: '⭐', color: 'purple', group: 'Animals' })
-  await d.getByRole('button', { name: 'Move To do up' }).click()
-  await expect.poll(async () => (await labels()).filter((l) => l.group === 'General').map((l) => l.name)).toEqual(['To do', 'Important', 'Waiting', 'Read later'])
-  await d.getByRole('button', { name: 'Move To do down' }).click()
-  await expect.poll(async () => (await labels()).filter((l) => l.group === 'General')[0]!.name).toBe('Important')
-  await d.getByRole('region', { name: 'Work' }).getByLabel('One at a time').click()
-  await expect.poll(async () => (await r.state()).state.settings.exclusiveGroups).toEqual(['Pull requests', 'Work'])
-  await r.page.screenshot({ path: 'test-results/label-manager.png' })
-  const fox = (await labels()).find((l) => l.name === 'Fox')!
-  await r.c.call('op', { ops: [{ op: 'tab.label', ids: [a.tabId], labelId: fox.id, on: true }] })
-  await d.getByRole('button', { name: 'Edit Fox' }).click(); await d.getByLabel('Merge into').selectOption({ label: '🐛 Bug' })
-  const bug = (await labels()).find((l) => l.name === 'Bug')!
-  await expect.poll(async () => (await tabs())[0]!.labelIds).toEqual([bug.id])
-  await d.getByRole('button', { name: 'Edit Bug' }).click(); await d.getByRole('button', { name: 'Delete' }).click()
-  await r.page.getByRole('button', { name: 'Delete label' }).click()
-  await expect.poll(async () => (await tabs())[0]!.labelIds).toEqual([])
-  // Deleted starter labels stay deleted across a service restart, until restored.
-  await d.getByRole('button', { name: 'Restore starter labels' }).click()
-  await expect.poll(async () => (await labels()).some((l) => l.name === 'Bug')).toBe(true)
-  expect((await labels()).length).toBe(23)
+test('labels page: edit, categories, add in any of them, reorder, merge, delete, restore', async () => {
+  const a = await r.tab(sp, 'A'), st = async () => (await r.state()).state, labels = async () => (await st()).labels, cats = async () => [...new Set([...(await st()).settings.labelGroups, ...(await labels()).map((l) => l.group)])]
+  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Labels', exact: true }).click()
+  const d = r.page.getByRole('dialog', { name: 'Settings' }), cat = (n: string) => d.getByRole('region', { name: n, exact: true }), ed = d.locator('.ledit')
+  // A label can be added to every category.
+  for (const g of ['General', 'Pull requests', 'Work']) { await cat(g).getByRole('button', { name: `Add label to ${g}` }).click(); await ed.getByLabel('Label name').fill(`🦊 ${g} fox`); await ed.getByRole('button', { name: 'Save' }).click(); await expect.poll(async () => (await labels()).find((l) => l.name === `${g} fox`)).toMatchObject({ icon: '🦊', group: g }) }
+  // A new category, with its first label; kept while empty.
+  await d.getByRole('button', { name: 'New category' }).click(); await d.getByLabel('New category name').fill('Animals'); await r.page.keyboard.press('Enter')
+  await ed.getByLabel('Label name').fill('Cat'); await ed.getByRole('button', { name: 'Purple' }).click(); await ed.getByRole('button', { name: 'Add an emoji' }).click(); await ed.getByRole('button', { name: '⭐', exact: true }).click()
+  const save = ed.getByRole('button', { name: 'Save' }), look = await save.evaluate((e) => { const c = getComputedStyle(e); return [c.color, c.backgroundColor] }); expect(look[0]).not.toBe(look[1]); expect(look[1]).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await ed.locator('.sw').first().evaluate((e) => [e.clientWidth, e.clientHeight, getComputedStyle(e).padding])).toEqual([17, 17, '0px'])
+  await d.screenshot({ path: 'test-results/label-editor.png' }); await save.click()
+  await expect.poll(async () => (await labels()).find((l) => l.name === 'Cat')).toMatchObject({ icon: '⭐', color: 'purple', group: 'Animals' })
+  await d.getByRole('button', { name: 'New category' }).click(); await d.getByLabel('New category name').fill('empty one'); await r.page.keyboard.press('Enter'); await ed.getByRole('button', { name: 'Cancel' }).click(); await expect(cat('empty one')).toBeVisible()
+  // Esc leaves the editor, not Settings. Moving to another category, or a new one, from the editor.
+  await cat('Animals').getByRole('button', { name: 'Edit Cat' }).click(); await ed.getByLabel('Label name').fill('zzz'); await r.page.keyboard.press('Escape'); await expect(ed).toHaveCount(0); await expect(d).toBeVisible(); expect((await labels()).some((l) => l.name === 'Cat')).toBe(true)
+  await cat('Animals').getByRole('button', { name: 'Edit Cat' }).click(); await ed.getByRole('button', { name: 'Work', exact: true }).click(); await ed.getByRole('button', { name: 'Save' }).click(); await expect.poll(async () => (await labels()).find((l) => l.name === 'Cat')!.group).toBe('Work'); await expect(cat('Animals')).toBeVisible()
+  // Rename a category; delete one, moving its labels.
+  await r.c.call('op', { ops: [{ op: 'settings', patch: { exclusiveGroups: ['Pull requests', 'Work'] } }] })
+  await cat('Work').getByRole('button', { name: 'Options for Work' }).click(); await r.page.locator('.menu').getByText('Rename category').click(); await d.getByLabel('Category name').fill('Jobs'); await r.page.keyboard.press('Enter')
+  await expect.poll(async () => (await st()).settings.exclusiveGroups).toEqual(['Pull requests', 'Jobs']); expect(await cats()).toEqual(['General', 'Pull requests', 'Jobs', 'Animals', 'empty one'])
+  await cat('Jobs').getByRole('button', { name: 'Options for Jobs' }).click(); await r.page.locator('.menu').getByText('Delete category…').click(); await r.page.getByRole('button', { name: 'Move labels to General' }).click(); await expect(d).toBeVisible(); await expect.poll(cats).toEqual(['General', 'Pull requests', 'Animals', 'empty one']); expect((await labels()).find((l) => l.name === 'Cat')!.group).toBe('General')
+  // Reorder, merge, delete, restore.
+  await d.getByRole('button', { name: 'Move To do up' }).click(); await expect.poll(async () => (await labels()).filter((l) => l.group === 'General')[0]!.name).toBe('To do')
+  const cat1 = (await labels()).find((l) => l.name === 'Cat')!; await r.c.call('op', { ops: [{ op: 'tab.label', ids: [a.tabId], labelId: cat1.id, on: true }] })
+  await d.getByRole('button', { name: 'Edit Cat' }).click(); await ed.getByLabel('Merge into').selectOption({ label: '🐛 Bug' }); const bug = (await labels()).find((l) => l.name === 'Bug')!; await expect.poll(async () => (await tabs())[0]!.labelIds).toEqual([bug.id])
+  await d.getByRole('button', { name: 'Edit Bug' }).click(); await ed.getByRole('button', { name: 'Delete' }).click(); await r.page.getByRole('button', { name: 'Delete label' }).click(); await expect.poll(async () => (await tabs())[0]!.labelIds).toEqual([]); await expect(d).toBeVisible()
+  await d.getByRole('button', { name: 'Restore starter labels' }).click(); await expect.poll(async () => (await labels()).some((l) => l.name === 'Bug')).toBe(true)
+  // Empty categories are offered in the picker too, and survive a restart.
+  await r.quit(); await r.launch(); await chip(a.tabId).click(); await r.page.keyboard.press('Meta+l'); await expect(r.page.getByRole('tab', { name: 'empty one' })).toBeVisible(); await r.page.getByRole('tab', { name: 'empty one' }).click(); await r.page.getByLabel('Find or add a label').fill('Owl'); await expect(r.page.getByRole('button', { name: 'Create "Owl" in empty one' })).toBeVisible(); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await labels()).find((l) => l.name === 'Owl')?.group).toBe('empty one')
 })
 test('double-click renames: row, toolbar title, top strip, and while the list moves', async () => {
   const a = await r.tab(sp, 'Alpha', 'claude'), b = await r.tab(sp, 'Beta'), box = r.page.getByRole('textbox', { name: 'Tab name' })
@@ -433,13 +435,17 @@ test('double-click renames: row, toolbar title, top strip, and while the list mo
   await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Along the top' }).click(); await r.page.keyboard.press('Escape'); await twice(`.strip [data-tab="${b.tabId}"]`); await expect(box).toHaveValue('Beta'); await r.page.keyboard.type('!'); await r.page.keyboard.press('Enter'); await expect.poll(() => name(b.tabId)).toBe('Beta!')
 })
 test('the note is its own section in the edit view: already open, saves as you type, shows on the tab', async () => {
+  const labelIds = Object.fromEntries((await r.state()).state.labels.map((l) => [l.name, l.id]))
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'), card = r.page.getByRole('dialog', { name: 'Edit tab' }), note = card.getByRole('textbox', { name: 'Note' })
   const saved = async (id: string) => (await tabs()).find((t) => t.id === id)!.note
   await chip(a.tabId).click(); await r.page.keyboard.press('Meta+e'); await expect(note).toBeVisible(); await note.fill('ping Maria at 3pm'); await expect(card.getByText('Saved')).toBeVisible(); expect(await saved(a.tabId)).toBe('ping Maria at 3pm'); await card.screenshot({ path: 'test-results/edit-card.png' })
   // Closing at once still keeps the last words, and Escape in the note does not discard them.
   await note.fill('ping Maria at 4pm'); await r.page.keyboard.press('Escape'); await expect(card).toHaveCount(0); await expect.poll(() => saved(a.tabId)).toBe('ping Maria at 4pm'); await expect(chip(a.tabId)).toContainText('ping Maria at 4pm')
+  // The note has a line to itself under the labels, with the full width to use.
+  await r.c.call('op', { ops: ['Important', 'To do'].map((n) => ({ op: 'tab.label' as const, ids: [a.tabId], labelId: labelIds[n]!, on: true })) })
+  const box = async (sel: string) => (await chip(a.tabId).locator(sel).boundingBox())!, l1 = await box('.l1'), l2 = await box('.l2'), l3 = await box('.l3'); expect(l3.y).toBeGreaterThanOrEqual(l2.y + l2.height); expect(l3.width).toBeCloseTo(l1.width, 0); await expect(chip(a.tabId).locator('.l2')).not.toContainText('ping'); await chip(a.tabId).screenshot({ path: 'test-results/note-line.png' })
   await chip(b.tabId).click(); await r.page.keyboard.press('Meta+e'); await expect(note).toHaveValue(''); await r.page.keyboard.press('Escape')
-  await menu(a.tabId, 'Note'); await expect(note).toBeFocused(); await expect(note).toHaveValue('ping Maria at 4pm'); await r.page.keyboard.type('!'); await r.page.mouse.click(5, 300); await expect.poll(() => saved(a.tabId)).toBe('ping Maria at 4pm!')
+  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+Shift+p'); await r.page.getByLabel('Search commands').fill('note for this'); await r.page.keyboard.press('Enter'); await expect(note).toBeFocused(); await expect(note).toHaveValue('ping Maria at 4pm'); await r.page.keyboard.type('!'); await r.page.mouse.click(5, 300); await expect.poll(() => saved(a.tabId)).toBe('ping Maria at 4pm!')
 })
 test('Option is Meta in terminals: ⌥P reaches the program instead of typing π; can be changed', async () => {
   const a = await r.tab(sp, 'A'); await chip(a.tabId).click(); await r.page.waitForTimeout(600)
@@ -459,21 +465,84 @@ test('the settings button is a gear', async () => {
   const d = await r.page.getByRole('button', { name: 'Settings' }).locator('svg').evaluate((e) => ({ paths: e.querySelectorAll('path').length, hole: e.querySelectorAll('circle').length, points: e.querySelector('path')!.getAttribute('d')!.split('L').length }))
   expect(d).toEqual({ paths: 1, hole: 1, points: 32 }); await r.page.locator('.sfoot').screenshot({ path: 'test-results/gear.png' })
 })
-test('colors are the 24 with their emoji, in the card, menus and label editor; nothing of the 0.3 marks panel is left', async () => {
+test('colors are the 24 as circles, in the card and menus; nothing of the 0.3 marks panel is left', async () => {
   const a = await r.tab(sp, 'A'); await chip(a.tabId).click(); await r.page.keyboard.press('Meta+e')
-  const card = r.page.getByRole('dialog', { name: 'Edit tab' }), want = COLORS.map((c) => c.emoji)
-  await expect(card.locator('.swatches button:not(.none)')).toHaveText(want)
+  const card = r.page.getByRole('dialog', { name: 'Edit tab' }), want = COLORS.map((c) => fill(c.id)), painted = (sel: string) => r.page.locator(`${sel} button:not(.none)`).evaluateAll((l) => l.map((e) => [(e as HTMLElement).style.background, e.textContent, getComputedStyle(e).borderRadius].join('|')))
+  const swatches = await r.page.evaluate((w) => w.map((x) => { const d = document.createElement('i'); d.style.background = x; return `${d.style.background}||50%` }), want); expect(await painted('.card .swatches')).toEqual(swatches)
   for (const c of COLORS) { await card.getByRole('button', { name: c.name, exact: true }).click(); await expect.poll(async () => (await tabs())[0]!.color).toBe(c.id); await expect.poll(() => chip(a.tabId).evaluate((e) => (e as HTMLElement).style.getPropertyValue('--tc'))).toBe(fill(c.id)) }
   await card.screenshot({ path: 'test-results/edit-card.png' })
   await card.getByRole('button', { name: 'No color' }).click(); await expect.poll(async () => (await tabs())[0]!.color).toBeNull()
   // Picking a label never changes the tab's color.
   await card.getByLabel('Find or add a label').fill('hotf'); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await tabs())[0]!.labelIds.length).toBe(1); expect((await tabs())[0]!.color).toBeNull()
   await expect(card.getByRole('tab')).toHaveText(['General', 'Pull requests', 'Work']); await r.page.keyboard.press('Escape')
-  await chip(a.tabId).click({ button: 'right' }); await expect(r.page.locator('.menu .swatches button:not(.none)')).toHaveText(want); await r.page.locator('.menu').first().screenshot({ path: 'test-results/menu.png' })
+  await chip(a.tabId).click({ button: 'right' }); await expect(r.page.locator('.menu .swatches')).toHaveCount(0); await r.page.locator('.menu').first().screenshot({ path: 'test-results/menu.png' })
+  expect(await r.page.locator('.menu').first().locator('.mlabel').allTextContents()).toEqual(['Rename', 'Edit tab…', 'Pin', 'Group', 'New group', 'Queue a prompt…', 'Put away until it needs you', 'Close other tabs', 'Close'])
   for (const x of ['Marks…', 'Own icon…', 'Copy tab name', 'Remove color and label']) await expect(r.page.locator('.menu').getByText(x, { exact: true })).toHaveCount(0)
   await r.page.keyboard.press('Escape'); await r.page.keyboard.press('Meta+l'); await expect(r.page.getByRole('dialog', { name: 'Labels for A' })).toBeVisible(); await expect(r.page.locator('.tm')).toHaveCount(0); await r.page.keyboard.press('Escape')
   await r.page.keyboard.press('Meta+,'); await expect(r.page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Marks' })).toHaveCount(0); await r.page.keyboard.press('Escape')
   await expect(r.page.locator('canvas.micon')).toHaveCount(0)
+})
+test('the edit card has exactly one of everything, whatever changes while it is open', async () => {
+  const plain = () => r.c.call('tab.create', { spaceId: sp, kind: 'shell' }), a = await plain(), b = await plain(), card = r.page.getByRole('dialog', { name: 'Edit tab' })
+  const once = async () => { await expect(card.getByRole('textbox', { name: 'Note' })).toHaveCount(1); await expect(card.getByLabel('Find or add a label')).toHaveCount(1); await expect(card.locator('h5')).toHaveText([/^Note/, 'Color', 'Emoji', 'Labels', 'Group']) }
+  // Tabs without a name of their own, which is where fields used to pile up.
+  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+e'); await once()
+  for (const n of ['Red', 'Teal', 'Sunset', 'No color', 'Pink']) { await card.getByRole('button', { name: n, exact: true }).click(); await once() }
+  await card.getByRole('textbox', { name: 'Note' }).fill('mine'); await expect(card.getByText('Saved')).toBeVisible(); await card.getByLabel('Find or add a label').fill('bug'); await r.page.keyboard.press('Enter')
+  for (let i = 0; i < 3; i++) await plain(); await r.c.call('op', { ops: [{ op: 'group.create', id: 'g', tabIds: [a.tabId, b.tabId], name: 'G' }] }); await expect(card.locator('.pills .pill', { hasText: 'G' }).first()).toBeVisible(); await once()
+  await r.page.keyboard.press('Escape'); await chip(b.tabId).click(); await r.page.keyboard.press('Meta+e'); await once(); await expect(card.getByRole('textbox', { name: 'Note' })).toHaveValue('')
+})
+test('the edit card works on several selected tabs', async () => {
+  const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'), c = await r.tab(sp, 'C'), all = async () => (await tabs()).map((t) => [t.color, t.icon, t.labelIds.length, t.pinned, t.muted, !!t.groupId])
+  await r.c.call('op', { ops: [{ op: 'tab.update', ids: [a.tabId], patch: { color: 'red', icon: '🔥', muted: true } }] })
+  await chip(a.tabId).click(); await chip(b.tabId).click({ modifiers: ['Meta'] }); await menu(a.tabId, 'Edit 2 tabs…')
+  const card = r.page.getByRole('dialog', { name: 'Edit 2 tabs' }); await expect(card).toBeVisible(); await expect(card.getByLabel('Tab name')).toHaveCount(0); await expect(card.getByRole('textbox', { name: 'Note' })).toHaveCount(0)
+  await expect(card.locator('.sw.on')).toHaveCount(0); await expect(card.getByText('On for some of them')).toHaveCount(1); await card.screenshot({ path: 'test-results/card-many.png' })
+  await card.getByRole('button', { name: 'Blue', exact: true }).click(); await card.getByRole('button', { name: 'Set one for all' }).click(); await card.getByRole('button', { name: '🚀', exact: true }).click(); await card.getByLabel('Find or add a label').fill('bug'); await r.page.keyboard.press('Enter'); await card.getByLabel('Notifications').click()
+  await expect.poll(all).toEqual([['blue', '🚀', 1, false, false, false], ['blue', '🚀', 1, false, false, false], [null, null, 0, false, false, false]])
+  await card.getByLabel('Pin to the top').click(); await expect.poll(async () => (await all()).map((x) => x[3])).toEqual([true, true, false]); await card.getByLabel('Pin to the top').click()
+  await card.getByRole('button', { name: 'New', exact: true }).click(); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await all()).filter((x) => x[5]).length).toBe(2)
+  // ⌘E with a selection, and a single tab afterwards.
+  await chip(a.tabId).click(); await chip(c.tabId).click({ modifiers: ['Meta'] }); await r.page.keyboard.press('Meta+e'); await expect(card).toBeVisible(); await r.page.keyboard.press('Escape'); await chip(c.tabId).click(); await r.page.keyboard.press('Meta+e'); await expect(r.page.getByRole('dialog', { name: 'Edit tab', exact: true })).toBeVisible()
+})
+test('selecting tabs changes nothing but the outline; labels and notes stay in their row', async () => {
+  const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'), c = await r.tab(sp, 'C'), l = Object.fromEntries((await r.state()).state.labels.map((x) => [x.name, x.id]))
+  await r.c.call('op', { ops: [...['Important', 'To do', 'Changes requested', 'Investigating'].map((n) => ({ op: 'tab.label' as const, ids: [a.tabId, b.tabId], labelId: l[n]!, on: true })), { op: 'tab.update', ids: [a.tabId], patch: { note: 'n', icon: '🎨', color: 'pink' } }, { op: 'group.create', id: 'g', tabIds: [b.tabId, c.tabId], name: 'G' }] })
+  await chip(c.tabId).click(); const boxes = () => r.page.locator('.tab.line').evaluateAll((e) => e.map((x) => { const q = x.getBoundingClientRect(); return [q.x, q.y, q.width, q.height].map(Math.round).join() })), before = await boxes()
+  for (const t of [a, b]) await chip(t.tabId).click({ modifiers: ['Meta'] }); await expect(r.page.locator('.tab.picked')).toHaveCount(3); expect(await boxes()).toEqual(before)
+  expect(await r.page.locator('.list-scroll').evaluate((e) => [e.scrollWidth <= e.clientWidth, [...e.querySelectorAll('.tab .lab,.tab .l3')].every((x) => { const p = x.closest('.tab')!.getBoundingClientRect(), q = x.getBoundingClientRect(); return q.right <= p.right && q.bottom <= p.bottom })])).toEqual([true, true])
+  // Renaming a group by double-click leaves it open.
+  await r.page.locator('.gchip').first().dblclick(); await expect(r.page.getByLabel('Group name')).toBeVisible(); await r.page.keyboard.press('Escape'); await r.page.waitForTimeout(300); expect((await r.state()).state.groups[0]!.collapsed).toBe(false)
+})
+test('selection bar: count, edit, group, prompt, close, clear; ⌘-click on a group', async () => {
+  const a = await r.tab(sp, 'A', 'claude'), b = await r.tab(sp, 'B', 'claude'), c = await r.tab(sp, 'C'), d = await r.tab(sp, 'D'), bar = r.page.getByRole('toolbar', { name: 'Selected tabs' }), act = (n: string) => bar.getByRole('button', { name: n, exact: true })
+  await r.c.call('op', { ops: [{ op: 'group.create', id: 'g', tabIds: [a.tabId, b.tabId], name: 'G' }] }); const g = r.page.locator('.gchip').first()
+  await chip(c.tabId).click(); await expect(bar).toHaveCount(0); await chip(d.tabId).click({ modifiers: ['Meta'] }); await expect(bar).toContainText('2 selected'); await expect(act('Prompt')).toBeDisabled()
+  // ⌘-click on a group adds its tabs without folding it, and again takes them out.
+  await g.click({ modifiers: ['Meta'] }); await expect(bar).toContainText('4 selected'); await expect(g).toHaveClass(/picked/); expect((await r.state()).state.groups[0]!.collapsed).toBe(false); await expect(act('Prompt')).toBeEnabled(); await r.page.locator('.sidebar').screenshot({ path: 'test-results/selbar.png' })
+  await g.click({ modifiers: ['Meta'] }); await expect(bar).toContainText('2 selected'); await bar.getByRole('button', { name: 'Clear selection' }).click(); await expect(bar).toHaveCount(0); await g.click(); await expect.poll(async () => (await r.state()).state.groups[0]!.collapsed).toBe(true)
+  // It works on a folded group, and from its menu.
+  await g.click({ button: 'right' }); await r.page.locator('.menu').getByText('Select its 2 tabs').click(); await expect(bar).toContainText('2 selected')
+  await act('Edit').click(); await expect(r.page.getByRole('dialog', { name: 'Edit 2 tabs' })).toBeVisible(); await r.page.getByRole('dialog').getByRole('button', { name: 'Green', exact: true }).click(); await r.page.keyboard.press('Escape'); await expect.poll(async () => (await tabs()).filter((t) => t.color === 'green').length).toBe(2); await expect(bar).toContainText('2 selected')
+  await act('Prompt').click(); const send = r.page.getByRole('dialog', { name: 'Send to several tabs' }); await send.getByLabel('Prompt').fill('hello all'); await send.getByRole('button', { name: 'Send to 2 tabs' }).click(); for (const x of [a, b]) await expect.poll(async () => (await r.c.call('read', { id: x.terminalId })).text).toContain('PROMPT<hello all>')
+  // Esc clears from the list, but in a terminal it still reaches the program.
+  await chip(c.tabId).click(); await chip(d.tabId).click({ modifiers: ['Meta'] }); await r.page.locator('.lhead').click(); await r.page.locator('.tab.line').last().focus(); await r.page.keyboard.press('Escape'); await expect(bar).toHaveCount(0)
+  await chip(c.tabId).click(); await chip(d.tabId).click({ modifiers: ['Meta'] }); await r.page.locator('.xterm-helper-textarea').first().focus(); await r.page.keyboard.press('Escape'); await expect(bar).toContainText('2 selected')
+  await act('Group').click(); await expect(r.page.getByLabel('Group name')).toBeVisible(); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await r.state()).state.groups.length).toBe(2); await expect(bar).toHaveCount(0)
+  // Without the sidebar it sits under the toolbar; closing.
+  await r.page.locator('.gchip').last().click({ modifiers: ['Meta'] }); await r.page.keyboard.press('Meta+b'); await expect(r.page.locator('.selbar.wide')).toBeVisible(); await r.page.waitForTimeout(900); await r.page.screenshot({ path: 'test-results/selbar-wide.png', scale: 'css' }); await act('Close').click(); await r.page.getByRole('dialog', { name: 'Close 2 tabs?' }).getByRole('button', { name: 'Close', exact: true }).last().click(); await expect.poll(async () => (await tabs()).length).toBe(2); await expect(bar).toHaveCount(0)
+})
+test('a tab keeps its own color inside a group', async () => {
+  const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'); await r.c.call('op', { ops: [{ op: 'group.create', id: 'g', tabIds: [a.tabId, b.tabId], name: 'G', color: 'red' }] })
+  const bar = (id: string) => chip(id).evaluate((e) => { const c = getComputedStyle(e, '::before'); return c.display === 'none' || c.content === 'none' ? null : c.backgroundColor })
+  const line = () => r.page.locator('.grp .gbody').evaluate((e) => { const c = getComputedStyle(e, '::before'); return [c.display !== 'none', c.backgroundColor] }), before = await line()
+  expect([await bar(a.tabId), await bar(b.tabId)]).toEqual([null, null])
+  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+e'); await r.page.getByRole('dialog', { name: 'Edit tab' }).getByRole('button', { name: 'Green', exact: true }).click(); await r.page.keyboard.press('Escape'); await expect.poll(() => bar(a.tabId)).toBe('rgb(48, 164, 108)'); expect(await bar(b.tabId)).toBeNull(); expect(await line()).toEqual(before)
+  await chip(b.tabId).click(); await r.page.keyboard.press('Meta+e'); await r.page.getByRole('dialog', { name: 'Edit tab' }).getByRole('button', { name: 'Blue', exact: true }).click(); await expect.poll(() => bar(b.tabId)).toBe('rgb(0, 144, 255)'); await r.page.keyboard.press('Escape')
+  await r.page.locator('.sidebar').screenshot({ path: 'test-results/group-colors.png' })
+  // Along the top too, and the group's own color only where a tab has none.
+  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Along the top' }).click(); await r.page.keyboard.press('Escape'); await expect.poll(() => bar(a.tabId)).toBe('rgb(48, 164, 108)')
+  await r.c.call('op', { ops: [{ op: 'tab.update', ids: [a.tabId], patch: { color: null } }] }); await expect.poll(() => bar(a.tabId)).toBe('rgb(229, 72, 77)')
 })
 test('typing lands in the terminal after clicking a tab, its space, or closing a dialog; never while renaming', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B')

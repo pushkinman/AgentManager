@@ -31,10 +31,10 @@ export function Toolbar() {
           {s.editing === `title:${t.id}` ? <span className="title"><InlineRename value={nameOf(t, s)} label="Tab name" onSave={(v) => void op({ op: 'tab.rename', id: t.id, name: v })} /></span> : <button className="title" data-title aria-label={`Edit tab ${nameOf(t, s)}`} title="Double-click to rename" onClick={(e) => titleClick(e, t.id)}>
             <StatusIcon s={statusOf(t, s.runtime)} size={13} /><Mark icon={t.icon} color={t.color ?? group?.color} size={16} /><b>{nameOf(t, s)}</b><Icon n="down" size={12} />
           </button>}
-          {group && <span className="crumb"><i className="gdot" style={{ ['--gc' as string]: hex(group.color) }} />{group.name}</span>}
+          {group && <span className="crumb"><i className="gdot" style={{ ['--gc' as string]: hex(group.color) }} /><span className="ell">{group.name}</span></span>}
           {t.labelIds.map((id) => { const l = s.state.labels.find((x) => x.id === id); return l && <LabelPill key={id} l={l} /> })}
           {sp && <span className="crumb place">{spaceName(sp)}{g?.branch && <><Icon n="branch" size={12} />{g.branch}</>}</span>}
-        </div> : <div className="crumbs"><b className="plain">{!sp ? '' : s.compose ? 'Start Claude' : spaceName(sp)}</b></div>}
+        </div> : <div className="crumbs"><b className="ptitle">{!sp ? '' : s.compose ? 'Start Claude' : spaceName(sp)}</b></div>}
       <span className="spring" />
       {t && !top && rt?.app && <div className="meters">
         {rt.meter.model && <span className="m-model">{rt.meter.model}</span>}

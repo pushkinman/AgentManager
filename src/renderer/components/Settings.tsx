@@ -6,8 +6,9 @@ import { guard, op, set, useUI } from '../stores/store'
 import { Modal, StatusIcon, Toggle } from './bits'
 import { Data } from './Data'
 import { Icon } from './icons'
+import { Labels } from './Labels'
 
-const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Data', 'folder'], ['Updates', 'away'], ['Service', 'server']] as const
+const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Labels', 'tag'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Data', 'folder'], ['Updates', 'away'], ['Service', 'server']] as const
 const FONTS = [['SF Mono', 'ui-monospace, Menlo, monospace'], ['Menlo', 'Menlo, Monaco, monospace'], ['Monaco', 'Monaco, monospace'], ['JetBrains Mono', '"JetBrains Mono", ui-monospace, monospace'], ['Fira Code', '"Fira Code", ui-monospace, monospace']] as const
 
 function KeyRow({ c }: { c: Command }) {
@@ -75,6 +76,7 @@ export function SettingsPanel({ start }: { start?: string }) {
               <Toggle on={st.copyOnSelect} label="Copy when text is selected" onChange={(copyOnSelect) => put({ copyOnSelect })} />
             </div>
           </>}
+          {sec === 'Labels' && <Labels />}
           {sec === 'Claude' && <>
             <div className="box">
               <Toggle on={st.userHooks} label="Track claude in plain terminals" onChange={(on) => void guard(call('userHooks', { on }))}>Adds hooks to ~/.claude/settings.json and saves a backup beside it. They do nothing outside AgentManager, and turning this off removes them.</Toggle>

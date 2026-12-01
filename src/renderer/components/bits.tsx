@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { COLORS, colorOf } from '@shared/colors'
+import { COLORS, colorOf, fill } from '@shared/colors'
 import type { Status } from '@shared/model'
 import { set, useUI, type MenuItem } from '../stores/store'
 import { Icon, Kbd } from './icons'
@@ -40,12 +40,12 @@ export function InlineRename({ value, onSave, label }: { value: string; onSave: 
   )
 }
 
-/** Every color as its emoji, then no color, or any color you like. */
-export function Swatches({ value, onPick, allowNone = true }: { value: string | null; onPick: (c: string | null) => void; allowNone?: boolean }) {
+/** Every color as a circle, then no color, or any color you like. */
+export function Swatches({ value, onPick, allowNone = true }: { value: string | null | undefined; onPick: (c: string | null) => void; allowNone?: boolean }) {
   const cur = colorOf(value)?.id, own = value?.startsWith('#')
   return (
     <div className="swatches" role="group" aria-label="Color">
-      {COLORS.map((c) => <button key={c.id} className={`sw ${cur === c.id ? 'on' : ''}`} title={c.name} aria-label={c.name} aria-pressed={cur === c.id} onClick={() => onPick(c.id)}>{c.emoji}</button>)}
+      {COLORS.map((c) => <button key={c.id} className={`sw ${cur === c.id ? 'on' : ''}`} style={{ background: fill(c.id) }} title={c.name} aria-label={c.name} aria-pressed={cur === c.id} onClick={() => onPick(c.id)} />)}
       {allowNone && <button className={`sw none ${value === null ? 'on' : ''}`} title="No color" aria-label="No color" onClick={() => onPick(null)} />}
       <label className={`sw custom ${own ? 'on' : ''}`} title="Custom color" style={own ? { background: value! } : {}}>
         <input type="color" aria-label="Custom color" value={own ? value! : '#0090ff'} onChange={(e) => onPick(e.target.value)} />
@@ -85,7 +85,7 @@ export function openMenu(e: { clientX: number; clientY: number; preventDefault()
 }
 /** Submenus are placed against the window, so a scrolling menu cannot clip them. */
 function place(e: React.SyntheticEvent<HTMLElement>) {
-  const host = e.currentTarget, sub = host.querySelector<HTMLElement>(':scope > .sub')
+  const host = e.currentTarget, sub = host.querySelector<HTMLElement>(':scope > .flyout')
   if (!sub) return
   const r = host.getBoundingClientRect(), w = sub.offsetWidth || 200, h = sub.offsetHeight || 200
   sub.style.left = `${r.right + 2 + w < innerWidth ? r.right + 2 : Math.max(4, r.left - w - 2)}px`
@@ -95,7 +95,7 @@ function Items({ items }: { items: MenuItem[] }) {
   const run = (f?: () => void) => { set({ menu: null }); f?.() }
   return <>{items.map((m, i) => m.swatches ? <Swatches key={i} value={m.current ?? null} onPick={(c) => run(() => m.onColor!(c))} />
     : !m.label ? <hr key={i} />
-    : m.sub ? <div key={i} className="has-sub" tabIndex={0} role="menuitem" aria-haspopup="true" onMouseEnter={place} onFocus={place}><span className="tick">{m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span><Icon n="chevron" size={12} /><div className="menu sub" role="menu"><Items items={m.sub} /></div></div>
+    : m.sub ? <div key={i} className="has-sub" tabIndex={0} role="menuitem" aria-haspopup="true" onMouseEnter={place} onFocus={place}><span className="tick">{m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span><Icon n="chevron" size={12} /><div className="menu flyout" role="menu"><Items items={m.sub} /></div></div>
     : <button key={i} role="menuitem" disabled={m.disabled} className={m.danger ? 'danger' : ''} onClick={() => run(m.run)}><span className="tick">{m.checked ? <Icon n="check" size={13} /> : m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span>{m.key && <Kbd k={m.key} />}</button>)}</>
 }
 export function ContextMenu() {
@@ -129,8 +129,8 @@ export function useNow(active: boolean, ms = 1000) {
 }
 export const dur = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d` }
 
-export function Toggle({ on, onChange, label, children }: { on: boolean; onChange: (v: boolean) => void; label: string; children?: ReactNode }) {
-  return <label className="toggle"><span>{label}{children && <small>{children}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>
+export function Toggle({ on, onChange, label, mixed, children }: { on: boolean; onChange: (v: boolean) => void; label: string; mixed?: boolean; children?: ReactNode }) {
+  return <label className="toggle"><span>{label}{(children || mixed) && <small>{mixed ? 'On for some of them' : children}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>
 }
 /** Context use as a ring: quiet until it is nearly full. */
 export function Ring({ pct, size = 16 }: { pct: number; size?: number }) {

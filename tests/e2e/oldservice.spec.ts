@@ -24,7 +24,7 @@ test('a new window works with a service left running by an older version', async
     await r.page.keyboard.press('Meta+l'); await expect(r.page.getByRole('dialog', { name: 'Labels for Old tab' })).toBeVisible()
     await r.page.keyboard.type('🦊 fresh'); await r.page.keyboard.press('Enter')
     await expect(chip).toContainText('fresh'); await expect(chip).toContainText('🦊')
-    await r.page.getByRole('button', { name: 'Manage labels' }).click(); await expect(r.page.getByRole('dialog', { name: 'Labels', exact: true })).toContainText('General'); await r.page.keyboard.press('Escape')
+    await r.page.getByRole('button', { name: 'Manage labels' }).click(); await expect(r.page.getByRole('dialog', { name: 'Settings' })).toContainText('General'); await r.page.keyboard.press('Escape')
     await r.page.keyboard.press('Meta+e'); await r.page.getByRole('dialog', { name: 'Edit tab' }).getByRole('button', { name: 'Add an emoji' }).click(); await r.page.getByRole('button', { name: '🚀', exact: true }).click(); await r.page.keyboard.press('Escape')
     await expect(chip.locator('.tmark')).toHaveText('🚀')
     await r.page.keyboard.press('Meta+t'); await expect(r.page.locator('[data-tab]')).toHaveCount(2)

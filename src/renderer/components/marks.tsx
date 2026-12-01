@@ -45,8 +45,8 @@ export function Mark({ icon, color, size = 16 }: { icon: string | null | undefin
 export const labelTitle = (l: Label) => (l.icon && !l.icon.startsWith('sym:') ? `${l.icon} ${l.name}` : l.name)
 
 /** A label as it appears on tabs, following the "Labels on tabs" setting. */
-export function LabelPill({ l, only }: { l: Label; only?: 'full' }) {
-  const style = useUI((s) => s.labelStyle), mode = only ?? (l.icon ? style : 'full')
+export function LabelPill({ l, only }: { l: Label; only?: 'full' | 'icon' }) {
+  const style = useUI((s) => s.labelStyle), mode = only === 'full' ? 'full' : l.icon ? only ?? style : 'full'
   if (mode === 'icon') return <span className="labicon" title={l.name} role="img" aria-label={l.name}><Mark icon={l.icon} color={l.color} size={15} /></span>
   return <span className="lab" title={l.name} style={{ ['--lc' as string]: hex(l.color) }}>{mode === 'full' && <Mark icon={l.icon} color={l.color} size={13} />}<span>{l.name}</span></span>
 }
@@ -102,8 +102,8 @@ export function LabelChooser({ tabIds, autoFocus, compact }: { tabIds: string[];
       }} /></div>
       {!words.length && groups.length > 1 && <div className="gtabs" role="tablist" aria-label="Label groups">{groups.map((x) => <button key={x} role="tab" aria-selected={x === group} className={x === group ? 'on' : ''} onClick={() => { setG(x); ref.current?.focus() }}>{x}</button>)}</div>}
       <div className="pills">{shown.map((l, i) => <button key={l.id} className={`lab pick ${isOn(l) ? 'on' : ''}`} aria-label={l.name} aria-pressed={isOn(l)} style={{ ['--lc' as string]: hex(l.color) }} onClick={() => { toggle(l); if (autoFocus) ref.current?.focus() }}><Mark icon={l.icon} color={l.color} size={14} /><span>{l.name}</span>{!words.length && i < 9 && <kbd>{i + 1}</kbd>}</button>)}
-        {words.length > 0 && !exact && splitIcon(q).name && <button className="pill" onClick={() => { create(); setQ('') }}><Icon n="plus" size={12} />Create "{q.trim()}"</button>}</div>
-      {!compact && <div className="chint"><span><kbd>↩</kbd> apply</span><span><kbd>1–9</kbd> label</span><span><kbd>← →</kbd> group</span><span><kbd>⌘⌫</kbd> clear</span><span className="spring" /><button className="link" onClick={() => set({ overlay: { kind: 'labels' } })}>Manage labels</button></div>}
+        {words.length > 0 && !exact && splitIcon(q).name && <button className="pill" onClick={() => { create(); setQ('') }}><Icon n="plus" size={12} />Create "{q.trim()}" in {group}</button>}</div>
+      {!compact && <div className="chint"><span><kbd>↩</kbd> apply</span><span><kbd>1–9</kbd> label</span><span><kbd>← →</kbd> group</span><span><kbd>⌘⌫</kbd> clear</span><span className="spring" /><button className="link" onClick={() => set({ overlay: { kind: 'settings', section: 'Labels' } })}>Manage labels</button></div>}
     </div>
   )
 }

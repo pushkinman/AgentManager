@@ -1,5 +1,5 @@
 // Signs a release: node scripts/manifest.mjs DIR VERSION [NOTES_FILE]. Uses Node built-ins only,
-// so the job that holds the signing key never runs third-party packages.
+// so the step that holds the signing key never runs third-party packages.
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

@@ -101,7 +101,7 @@ test('record', async () => {
   await clip('labels', async () => {
     await page.waitForTimeout(400); await page.keyboard.press('Meta+l'); await page.waitForTimeout(900); await type('hotf', 130); await page.waitForTimeout(500); await page.keyboard.press('Enter'); await page.waitForTimeout(800)
     await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(600); await page.keyboard.press('3'); await page.waitForTimeout(900); await page.keyboard.press('2'); await page.waitForTimeout(1000); await page.keyboard.press('Escape'); await page.waitForTimeout(500)
-    await point(`[data-tab="${t.flaky!.tabId}"]`); await click(`[data-tab="${t.flaky!.tabId}"]`, { button: 'right' }); await page.waitForTimeout(700); await click('.menu .sw[aria-label=Teal]'); await page.waitForTimeout(900)
+    await page.keyboard.press('Meta+e'); await page.waitForTimeout(700); await click('.card .sw[aria-label=Teal]'); await page.waitForTimeout(700); await page.keyboard.press('Escape'); await page.waitForTimeout(600)
   })
   await r.c.call('op', { ops: [{ op: 'tab.clearLabels', ids: [t.flaky!.tabId] }, { op: 'tab.update', ids: [t.flaky!.tabId], patch: { color: 'pink' } }] })
   // 3. Rename by double-click, then everything else in the edit card.
@@ -111,6 +111,15 @@ test('record', async () => {
     await click('[data-title]'); await page.waitForTimeout(800); await click('.card textarea'); await type('check it on a small screen', 55); await page.waitForTimeout(700); await click('.card .sw[aria-label=Teal]'); await page.waitForTimeout(700); await click('.card .pills .lab.pick[aria-label="To do"]'); await page.waitForTimeout(900); await page.keyboard.press('Escape')
   })
   await r.c.call('op', { ops: [{ op: 'tab.rename', id: t.landing!.tabId, name: 'Landing page' }, { op: 'tab.update', ids: [t.landing!.tabId], patch: { note: 'check it on a small screen' } }] })
+  // Several at once: a whole group and one more tab, then one color for all.
+  await dress(true)
+  await clip('select', async () => {
+    await page.waitForTimeout(300); await page.keyboard.down('Meta'); await click('.gchip >> nth=0'); await page.waitForTimeout(800); await click(`[data-tab="${t.landing!.tabId}"] .name`); await page.keyboard.up('Meta'); await page.waitForTimeout(900)
+    await click('.selacts button >> nth=0'); await page.waitForTimeout(800); await click('.card .sw[aria-label=Purple]'); await page.waitForTimeout(900); await click('.card .pills:not(.assigned) .lab.pick[aria-label=Reviewing]'); await page.waitForTimeout(900); await page.keyboard.press('Escape'); await page.waitForTimeout(700)
+  })
+  await r.c.call('op', { ops: [{ op: 'tab.update', ids: [t.login!.tabId, t.schema!.tabId, t.landing!.tabId], patch: { color: null } }, ...['login', 'schema', 'landing'].map((k) => ({ op: 'tab.clearLabels' as const, ids: [t[k]!.tabId] }))] })
+  for (const [k, n] of [['login', 'Awaiting review'], ['schema', 'Ready to merge'], ['landing', 'To do']] as const) { const st = (await r.state()).state; await r.c.call('op', { ops: [{ op: 'tab.label', ids: [t[k]!.tabId], labelId: st.labels.find((l) => l.name === n)!.id, on: true }] }) }
+  await page.locator('.selbar .ib').click(); await tab('flaky').click()
   // 4. Closing a tab by mistake, and quitting without stopping anything.
   await dress(true)
   await clip('reopen', async () => { await tab('landing').hover(); await page.waitForTimeout(400); await r.c.call('tab.close', { ids: [t.landing!.tabId] }); await page.waitForTimeout(1300); await page.keyboard.press('Meta+Shift+t'); await page.waitForTimeout(900) })

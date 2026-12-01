@@ -27,13 +27,13 @@ export const COMMANDS: Command[] = [
   { id: 'compose', title: 'Start Claude with a prompt and options…', key: 'Cmd+Shift+N', run: () => ui().spaceId ? compose() : void openSpace() },
   { id: 'resume', title: 'Resume a past Claude session…', key: 'Cmd+Shift+R', run: () => set({ overlay: { kind: 'resume' } }) },
   { id: 'fork', title: 'Fork this conversation into a new tab', run: () => { const l = activeLeaf(); if (l) void fork(l.terminalId) } },
-  { id: 'tab.edit', title: 'Edit tab: name, color, labels, group', key: 'Cmd+E', run: withTab((id) => { const e = document.querySelector(`[data-title]`) ?? document.querySelector(`[data-tab="${id}"]`); const r = e?.getBoundingClientRect(); set({ card: { tabId: id, x: r ? r.left : 300, y: r ? r.bottom + 8 : 60 } }) }) },
+  { id: 'tab.edit', title: 'Edit tab: name, color, labels, group', key: 'Cmd+E', run: withTab((id) => { const e = document.querySelector(`[data-title]`) ?? document.querySelector(`[data-tab="${id}"]`); const r = e?.getBoundingClientRect(); set({ card: { tabId: id, ids: targets(id), x: r ? r.left : 300, y: r ? r.bottom + 8 : 60 } }) }) },
   { id: 'tab.rename', title: 'Rename tab', key: 'F2', run: withTab((id) => set({ editing: `tab:${id}` })) },
   { id: 'tab.pin', title: 'Pin or unpin tab', key: 'Cmd+Shift+K', run: withTab((id) => void op({ op: 'tab.pin', ids: targets(id), pinned: !activeTab()!.pinned })) },
   { id: 'tab.group', title: 'Group selected tabs', key: 'Cmd+G', run: withTab((id) => groupTabs(targets(ui().selected.length ? ui().selected[0]! : id))) },
   { id: 'tab.labels', title: 'Labels for this tab…', key: 'Cmd+L', run: withTab((id) => set({ overlay: { kind: 'labels', tabIds: targets(id) } })) },
   { id: 'tab.icon', title: 'Emoji for this tab…', run: withTab((id) => set({ overlay: { kind: 'icon', tabIds: targets(id) } })) },
-  { id: 'labels', title: 'Manage labels…', run: () => set({ overlay: { kind: 'labels' } }) },
+  { id: 'labels', title: 'Manage labels…', run: () => set({ overlay: { kind: 'settings', section: 'Labels' } }) },
   { id: 'tab.color', title: 'Color this tab…', run: withTab((id) => set({ overlay: { kind: 'color', title: 'Tab color', value: activeTab()!.color, onPick: (color) => void op({ op: 'tab.update', ids: targets(id), patch: { color } }) } })) },
   { id: 'tab.mute', title: 'Mute or unmute notifications for this tab', run: withTab((id) => void op({ op: 'tab.update', ids: targets(id), patch: { muted: !activeTab()!.muted } })) },
   { id: 'tab.settle', title: 'Put tab away until it needs you', run: withTab((id) => void op({ op: 'tab.update', ids: targets(id), patch: { settled: true } })) },
@@ -79,7 +79,10 @@ export function onKey(e: KeyboardEvent) {
   if (document.querySelector('[data-capture-key]')) return
   const k = chord(e)
   const o = ui().overlay
+  if (k === 'Escape' && !ui().menu && (e.target as Element | null)?.closest?.('[data-own-esc]')) return
   if (k === 'Escape' && (ui().menu || o || ui().card)) { e.preventDefault(); e.stopPropagation(); set(ui().menu ? { menu: null } : ui().card ? { card: null } : { overlay: null }); return }
+  // Esc in a terminal belongs to the program there.
+  if (k === 'Escape' && ui().selected.length && !ui().editing && !(e.target as Element | null)?.closest?.('.xterm,input,textarea')) { e.preventDefault(); e.stopPropagation(); set({ selected: [] }); return }
   const m = /^(Cmd|Cmd\+Alt)\+([1-9])$/.exec(k)
   if (m) {
     e.preventDefault(); e.stopPropagation()
