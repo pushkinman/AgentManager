@@ -26,7 +26,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/media/main-light.png">
-    <img src="docs/media/main-dark.png" alt="AgentManager: a sidebar of spaces, groups and marked tabs with one agent waiting for permission, next to its terminal" width="100%">
+    <img src="docs/media/main-dark.png" alt="AgentManager: a sidebar of spaces, groups and tabs with one agent waiting for permission, next to its terminal" width="100%">
   </picture>
 </p>
 
@@ -102,30 +102,29 @@ Everything else is in the palette: **⇧⌘P**.
 <img src="docs/media/edit.gif" alt="Double-clicking a tab renames it starting from its current name; the edit card then adds a note, a color and a label" width="100%">
 
 - **Rename:** double-click a tab. The box starts with the current name. Enter saves, Esc cancels, empty brings back the automatic title
-- **Edit card (⌘E):** name, color, label, icon, group, pin, alerts, and a note that saves as you type and shows under the tab
+- **Edit card (⌘E):** name, color, emoji, labels, group, pin, alerts, and a note that saves as you type and shows under the tab
 - **Groups:** select tabs and press ⌘G, or drop one tab on another. They have a name, a color and a combined status, and collapse
 - **Pins:** keep tabs or whole groups in front
 - Tabs in the sidebar or along the top, arranged by space, by label or by urgency
 
-### Colors, labels and icons
+### Colors, labels and emoji
 
-<img src="docs/media/marks.gif" alt="The marks panel: typing a few letters to apply a label, then picking a color" width="100%">
+<img src="docs/media/labels.gif" alt="Pressing Command L, typing a few letters to apply a label, switching label group, then coloring the tab from its menu" width="100%">
 
-The same marks as [TabMarks](https://github.com/pushkinman/TabMarks), for terminals. Press **⌘L**, type a few letters, press Enter.
-
-- 24 colors with gradients, 23 labels in 3 groups, 18 symbols and any emoji
-- Six icon styles: halo ring, full color, badge dot, label emoji, symbol, or none
-- A label can bring its own color; filter or arrange tabs by label
-- Make your own labels, groups, solid and gradient colors, and use your own pictures as icons
+- **24 colors** with gradients, or any color of your own, for tabs, groups and spaces
+- **23 labels** in 3 groups, each with its emoji and color. Press **⌘L**, type a few letters, press Enter
+- Any emoji for a tab
+- Create, edit, reorder, merge and delete labels and their groups; a group can allow one label at a time, such as a pull request's status
+- Filter or arrange tabs by label; show emoji, text or both
 
 <table>
   <tr>
-    <td width="39%"><img src="docs/media/marks-light.png" alt="Marks panel in the light theme with colors, labels and a note"></td>
-    <td width="61%"><img src="docs/media/colors.png" alt="Editor for colors, labels and icons"></td>
+    <td width="31%"><img src="docs/media/card-light.png" alt="Edit card in the light theme with name, note, colors, emoji, labels and group"></td>
+    <td width="69%"><img src="docs/media/labels-light.png" alt="Label manager with labels, emoji and groups"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Marks</b> (⌘L)</sub></td>
-    <td align="center"><sub>Edit and create your own</sub></td>
+    <td align="center"><sub><b>Edit tab</b> (⌘E)</sub></td>
+    <td align="center"><sub>Manage labels</sub></td>
   </tr>
 </table>
 
@@ -153,10 +152,10 @@ AgentManager never answers a permission question for you. The queue, broadcast a
 
 ### Nothing gets lost
 
-<img src="docs/media/reopen.gif" alt="A closed tab comes back with Shift Command T, in its group and with its marks and note" width="100%">
+<img src="docs/media/reopen.gif" alt="A closed tab comes back with Shift Command T, in its group and with its labels and note" width="100%">
 
 - Quit the app and agents keep running. After a reboot, tabs return and Claude conversations resume
-- **⇧⌘T** reopens a closed tab with its name, group, marks and note
+- **⇧⌘T** reopens a closed tab with its name, group, labels and note
 - Every change is written, read back and verified; automatic backups are kept for a year, with a second copy elsewhere
 - Claude Code deletes old conversations after 30 days by default. Copies are kept here and put back when you resume
 - Export everything to one file, and import it on another Mac
@@ -174,7 +173,7 @@ AgentManager never answers a permission question for you. The queue, broadcast a
 | New tab · running Claude | ⌘T or ⌘N · ⌥⌘T |
 | Start Claude with options · Resume | ⇧⌘N · ⇧⌘R |
 | Close pane · Reopen closed tab | ⌘W · ⇧⌘T |
-| Edit tab · Rename · Marks | ⌘E · F2 · ⌘L |
+| Edit tab · Rename · Labels | ⌘E · F2 · ⌘L |
 | Pin · Group selected tabs | ⇧⌘K · ⌘G |
 | Queue a prompt · Snippets | ⇧⌘Return · ⇧⌘S |
 | Next · previous tab | ⇧⌘] · ⇧⌘[ |
@@ -237,7 +236,7 @@ pnpm package      # result: dist/mac-arm64/AgentManager.app
 <details>
 <summary><b>How your data is kept safe</b></summary>
 
-- **What is kept:** spaces, tabs, panes, groups, colors, icons, labels, notes, queues, presets, snippets, shortcuts, settings, recently closed tabs, terminal output, and copies of Claude conversations.
+- **What is kept:** spaces, tabs, panes, groups, colors, emoji, labels, notes, queues, presets, snippets, shortcuts, settings, recently closed tabs, terminal output, and copies of Claude conversations.
 - **Saving:** each change goes to a new file, is flushed, read back, and swapped in. If saving fails you are told at once and it keeps trying.
 - **Backups:** every ten minutes while things change, plus before updates, restores and imports. A damaged or deleted data folder is restored from the newest good copy. You can add a folder of your own, such as iCloud Drive.
 - **Damage:** a bad value costs only itself, and the original file is kept as `damaged-…`. Data from a newer version is never opened or changed.
@@ -257,7 +256,7 @@ Claude Code reports its state to the terminal with OSC 7501, and AgentManager an
 
 | Folder | What's inside |
 |---|---|
-| `src/shared` | Data model and pure rules: tabs, marks, status, recovery |
+| `src/shared` | Data model and pure rules: tabs, colors, labels, status, recovery |
 | `src/daemon` | Background service: terminals, status, saving, backups, git |
 | `src/main` | Windows, notifications, menu bar, updater |
 | `src/renderer` | Interface |
@@ -271,6 +270,6 @@ Claude Code reports its state to the terminal with OSC 7501, and AgentManager an
 
 ## License
 
-[MIT](LICENSE) © 2026 Anton Pushkin. Colors, labels and symbols are from [TabMarks](https://github.com/pushkinman/TabMarks) (MIT, Anton Pushkin).
+[MIT](LICENSE) © 2026 Anton Pushkin. The color and label set, with its emoji, is from [TabMarks](https://github.com/pushkinman/TabMarks) (MIT, Anton Pushkin).
 
 AgentManager is an independent project and isn't affiliated with Anthropic, Apple or Herdr. It was inspired by the documented behaviour of tools like [Herdr](https://herdr.dev/) and shares no code with it.

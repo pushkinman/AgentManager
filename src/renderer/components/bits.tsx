@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { COLORS, colorOf } from '@shared/colors'
 import type { Status } from '@shared/model'
 import { set, useUI, type MenuItem } from '../stores/store'
 import { Icon, Kbd } from './icons'
-import { ColorGrid } from './marks'
 
 const WORDS: Record<Status, string> = { blocked: 'Needs you', error: 'Error', done: 'Finished', working: 'Working', idle: 'Idle', exited: 'Exited', none: 'Terminal' }
 export const statusWord = (s: Status) => WORDS[s]
@@ -40,7 +40,19 @@ export function InlineRename({ value, onSave, label }: { value: string; onSave: 
   )
 }
 
-export { ColorGrid as Swatches } from './marks'
+/** Every color as its emoji, then no color, or any color you like. */
+export function Swatches({ value, onPick, allowNone = true }: { value: string | null; onPick: (c: string | null) => void; allowNone?: boolean }) {
+  const cur = colorOf(value)?.id, own = value?.startsWith('#')
+  return (
+    <div className="swatches" role="group" aria-label="Color">
+      {COLORS.map((c) => <button key={c.id} className={`sw ${cur === c.id ? 'on' : ''}`} title={c.name} aria-label={c.name} aria-pressed={cur === c.id} onClick={() => onPick(c.id)}>{c.emoji}</button>)}
+      {allowNone && <button className={`sw none ${value === null ? 'on' : ''}`} title="No color" aria-label="No color" onClick={() => onPick(null)} />}
+      <label className={`sw custom ${own ? 'on' : ''}`} title="Custom color" style={own ? { background: value! } : {}}>
+        <input type="color" aria-label="Custom color" value={own ? value! : '#0090ff'} onChange={(e) => onPick(e.target.value)} />
+      </label>
+    </div>
+  )
+}
 
 export function Modal({ title, children, wide, bare, onClose, foot }: { title: string; children: ReactNode; wide?: boolean; bare?: boolean; onClose?: () => void; foot?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -81,7 +93,7 @@ function place(e: React.SyntheticEvent<HTMLElement>) {
 }
 function Items({ items }: { items: MenuItem[] }) {
   const run = (f?: () => void) => { set({ menu: null }); f?.() }
-  return <>{items.map((m, i) => m.swatches ? <ColorGrid key={i} value={m.current ?? null} clear={!m.keep} onPick={(c) => run(() => m.onColor!(c))} />
+  return <>{items.map((m, i) => m.swatches ? <Swatches key={i} value={m.current ?? null} onPick={(c) => run(() => m.onColor!(c))} />
     : !m.label ? <hr key={i} />
     : m.sub ? <div key={i} className="has-sub" tabIndex={0} role="menuitem" aria-haspopup="true" onMouseEnter={place} onFocus={place}><span className="tick">{m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span><Icon n="chevron" size={12} /><div className="menu sub" role="menu"><Items items={m.sub} /></div></div>
     : <button key={i} role="menuitem" disabled={m.disabled} className={m.danger ? 'danger' : ''} onClick={() => run(m.run)}><span className="tick">{m.checked ? <Icon n="check" size={13} /> : m.icon ? <Icon n={m.icon} size={14} /> : null}</span><span className="mlabel">{m.label}</span>{m.key && <Kbd k={m.key} />}</button>)}</>

@@ -11,7 +11,6 @@ import { Overlays, Toasts } from './components/Overlays'
 import { Panes } from './components/Panes'
 import { Sidebar } from './components/Sidebar'
 import { Composer, EmptySpace, Welcome } from './components/Composer'
-import { MarksPanel } from './components/marks'
 import { TabCard } from './components/TabCard'
 import { Toolbar } from './components/Toolbar'
 
@@ -33,7 +32,7 @@ function App() {
           {s.changes && s.spaceId && !s.compose && <Changes />}
         </div>
       </main>
-      <Overlays /><TabCard /><MarksPanel /><ContextMenu /><Toasts />
+      <Overlays /><TabCard /><ContextMenu /><Toasts />
     </div>
   )
 }

@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react'
 import { TRIGGERS } from '@shared/model'
 import { call } from '../api'
 import { chord, COMMANDS, keyOf, pretty, type Command } from '../stores/commands'
-import { activeTab, guard, op, set, useUI } from '../stores/store'
+import { guard, op, set, useUI } from '../stores/store'
 import { Modal, StatusIcon, Toggle } from './bits'
 import { Data } from './Data'
 import { Icon } from './icons'
-import { MarkSettings } from './marks'
 
-const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Marks', 'tag'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Data', 'folder'], ['Updates', 'away'], ['Service', 'server']] as const
+const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Data', 'folder'], ['Updates', 'away'], ['Service', 'server']] as const
 const FONTS = [['SF Mono', 'ui-monospace, Menlo, monospace'], ['Menlo', 'Menlo, Monaco, monospace'], ['Monaco', 'Monaco, monospace'], ['JetBrains Mono', '"JetBrains Mono", ui-monospace, monospace'], ['Fira Code', '"Fira Code", ui-monospace, monospace']] as const
 
 function KeyRow({ c }: { c: Command }) {
@@ -65,6 +64,7 @@ export function SettingsPanel({ start }: { start?: string }) {
             <div className="box">
               <div className="srow"><span>Tabs</span><Seg label="Tabs" value={s.tabPos} options={[['side', 'In the sidebar'], ['top', 'Along the top']]} onPick={(tabPos) => set({ tabPos })} /></div>
               <div className="srow"><span>List density</span><Seg label="List density" value={s.density} options={[['cozy', 'Comfortable'], ['compact', 'Compact']]} onPick={(density) => set({ density })} /></div>
+              <div className="srow"><span>Labels on tabs</span><Seg label="Labels on tabs" value={s.labelStyle} options={[['full', 'Emoji and text'], ['icon', 'Emoji only'], ['text', 'Text only']]} onPick={(labelStyle) => set({ labelStyle })} /></div>
               <Toggle on={s.glass} label="Translucent sidebar" onChange={(glass) => set({ glass })} />
             </div>
             <div className="box">
@@ -75,7 +75,6 @@ export function SettingsPanel({ start }: { start?: string }) {
               <Toggle on={st.copyOnSelect} label="Copy when text is selected" onChange={(copyOnSelect) => put({ copyOnSelect })} />
             </div>
           </>}
-          {sec === 'Marks' && <div className="tm in"><MarkSettings tab={activeTab(s)} /></div>}
           {sec === 'Claude' && <>
             <div className="box">
               <Toggle on={st.userHooks} label="Track claude in plain terminals" onChange={(on) => void guard(call('userHooks', { on }))}>Adds hooks to ~/.claude/settings.json and saves a backup beside it. They do nothing outside AgentManager, and turning this off removes them.</Toggle>

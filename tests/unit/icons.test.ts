@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cleanIcon, DEFAULT_LABELS, EMOJI, leadingEmoji, splitIcon, SYMBOLS } from '../../src/shared/icons'
-import { emptyState, Label, PALETTE, State, Tab } from '../../src/shared/model'
+import { emptyState, Label, State, Tab } from '../../src/shared/model'
+import { colorOf } from '../../src/shared/colors'
 import { addDefaultLabels, applyOp, labelGroups } from '../../src/shared/tabOps'
 
 describe('icons', () => {
@@ -19,7 +20,7 @@ describe('icons', () => {
     expect(splitIcon('🦊')).toEqual({ icon: '🦊', name: '' })
   })
   it('ships only valid icons, colors and unique names', () => {
-    for (const [icon, name, color] of DEFAULT_LABELS) { expect(cleanIcon(icon), name).toBe(icon); expect(PALETTE.includes(color as never) || /^#[0-9a-f]{6}$/.test(color), color).toBe(true) }
+    for (const [icon, name, color] of DEFAULT_LABELS) { expect(cleanIcon(icon), name).toBe(icon); expect(colorOf(color), color).not.toBeNull() }
     expect(new Set(DEFAULT_LABELS.map((l) => l[1])).size).toBe(23)
     for (const e of EMOJI) expect(cleanIcon(e), e).toBe(e)
     expect(Object.keys(SYMBOLS)).toHaveLength(18)
@@ -30,7 +31,7 @@ describe('label rules', () => {
   const id = (s: State, n: string) => s.labels.find((l) => l.name === n)!.id
   const on = (s: State, n: string, t = ['a']) => applyOp(s, { op: 'tab.label', ids: t, labelId: id(s, n), on: true })
   it('replaces within a one-at-a-time group and nowhere else', () => {
-    const s = st(); applyOp(s, { op: 'settings', patch: { exclusiveGroups: ['Pull requests'] } })
+    const s = st()
     on(s, 'Draft'); on(s, 'Bug'); on(s, 'Approved'); on(s, 'Hotfix')
     expect(s.tabs[0]!.labelIds).toEqual(['Bug', 'Approved', 'Hotfix'].map((n) => id(s, n)))
     applyOp(s, { op: 'tab.label', ids: ['a'], labelId: id(s, 'Approved'), on: false })
@@ -40,7 +41,7 @@ describe('label rules', () => {
     applyOp(s, { op: 'tab.clearLabels', ids: ['a'] }); expect(s.tabs[0]!.labelIds).toEqual([])
   })
   it('seeding never duplicates or overwrites a label you already have', () => {
-    const s = emptyState(); s.labels = [{ id: 'mine', name: 'bug', color: 'teal', icon: null, group: 'Mine', colorId: null, iconStyle: null, symbol: null }]
+    const s = emptyState(); s.labels = [{ id: 'mine', name: 'bug', color: 'teal', icon: null, group: 'Mine' }]
     addDefaultLabels(s); addDefaultLabels(s)
     expect(s.labels).toHaveLength(23)
     expect(s.labels.find((l) => l.id === 'mine')).toMatchObject({ color: 'teal', group: 'Mine' })
@@ -48,7 +49,7 @@ describe('label rules', () => {
   })
   it('cleans icons on save and update, defaults the group, moves labels', () => {
     const s = st()
-    applyOp(s, { op: 'label.save', label: { id: 'x', name: ' N ', color: 'red', icon: 'evil<script>', group: '  ', colorId: null, iconStyle: null, symbol: 'nope' } })
+    applyOp(s, { op: 'label.save', label: { id: 'x', name: ' N ', color: 'red', icon: 'evil<script>', group: '  ' } })
     expect(s.labels.find((l) => l.id === 'x')).toMatchObject({ name: 'N', icon: null, group: 'General' })
     applyOp(s, { op: 'tab.update', ids: ['a'], patch: { icon: 'zzz' } }); expect(s.tabs[0]!.icon).toBeNull()
     applyOp(s, { op: 'tab.update', ids: ['a'], patch: { icon: '🦊' } }); applyOp(s, { op: 'tab.update', ids: ['a'], patch: { color: 'red' } }); expect(s.tabs[0]!.icon).toBe('🦊')
@@ -57,8 +58,8 @@ describe('label rules', () => {
     applyOp(s, { op: 'label.move', id: 'x', before: null }); expect(s.labels.at(-1)!.id).toBe('x')
   })
   it('reads labels and tabs saved by version 0.1.1', () => {
-    expect(Label.parse({ id: 'o', name: 'old', color: 'red' })).toEqual({ id: 'o', name: 'old', color: 'red', icon: null, group: 'General', colorId: null, iconStyle: null, symbol: null })
+    expect(Label.parse({ id: 'o', name: 'old', color: 'red' })).toEqual({ id: 'o', name: 'old', color: 'red', icon: null, group: 'General' })
     const s = State.parse({ version: 1, labels: [{ id: 'o', name: 'old', color: 'red' }] })
-    expect([s.labelsSeeded, s.settings.exclusiveGroups]).toEqual([false, []])
+    expect([s.labelsSeeded, s.settings.exclusiveGroups]).toEqual([false, ['Pull requests']])
   })
 })

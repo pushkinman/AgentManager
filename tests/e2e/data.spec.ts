@@ -44,8 +44,8 @@ test('reopen a closed tab with the keyboard and from the list', async () => {
 })
 test('view choices survive the browser cache being wiped', async () => {
   const a = await r.tab(sp, 'Alpha'), b = await r.tab(sp, 'Beta'); await r.page.locator(`[data-tab="${b.tabId}"]`).click()
-  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Compact' }).click(); await r.page.keyboard.press('Escape')
-  await expect.poll(async () => (await r.state()).state.ui).toMatchObject({ density: 'compact', tabBySpace: { [sp]: b.tabId } })
+  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Compact' }).click(); await r.page.getByRole('radio', { name: 'Emoji only' }).click(); await r.page.keyboard.press('Escape')
+  await expect.poll(async () => (await r.state()).state.ui).toMatchObject({ density: 'compact', labelStyle: 'icon', tabBySpace: { [sp]: b.tabId } })
   await r.quit(); for (const x of ['Local Storage', 'Session Storage', 'Preferences', 'Cache']) rmSync(join(r.home, 'am/app', x), { recursive: true, force: true })
   await r.launch(); await expect(r.page.locator('.list-scroll.compact')).toBeVisible(); await expect(r.page.locator(`[data-tab="${b.tabId}"]`)).toHaveAttribute('aria-selected', 'true'); expect(a.tabId).toBeTruthy()
 })
@@ -64,7 +64,7 @@ test('a recovered file is mentioned once', async () => {
 })
 test('a view choice made the instant before quitting is kept', async () => {
   await r.tab(sp, 'Alpha'); await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.waitForTimeout(900)
-  await r.page.getByRole('radio', { name: 'Compact' }).click(); await r.page.getByRole('radio', { name: 'Dark', exact: true }).click()
+  await r.page.getByRole('radio', { name: 'Compact' }).click(); await r.page.getByRole('radio', { name: 'Text only' }).click()
   await r.quit(); await r.launch(); await expect(r.page.locator('.list-scroll.compact')).toBeVisible()
-  await expect.poll(async () => (await r.state()).state.ui).toMatchObject({ density: 'compact' })
+  await expect.poll(async () => (await r.state()).state.ui).toMatchObject({ density: 'compact', labelStyle: 'text' })
 })

@@ -1,3 +1,5 @@
+import { COLORS } from './colors'
+
 /** Symbol ids come from TabMarks (MIT, Anton Pushkin), https://github.com/pushkinman/TabMarks */
 export const SYMBOLS = {
   circle: 'Circle', square: 'Square', diamond: 'Diamond', star: 'Star', heart: 'Heart', bookmark: 'Bookmark',
@@ -13,10 +15,9 @@ export function leadingEmoji(text: string): string | null {
   if (g.length > 32) return null
   return /^(?:\p{Regional_Indicator}{2}|[0-9#*]️?⃣)$/u.test(g) || /\p{Extended_Pictographic}/u.test(g) ? g : null
 }
-/** An icon is one emoji, `sym:` plus a known symbol id, or `img:` plus one of your own pictures. Anything else is refused. */
+/** An icon is one emoji, or `sym:` plus a known symbol id. Anything else is refused. */
 export function cleanIcon(v: unknown): string | null {
   if (typeof v !== 'string') return null
-  if (v.startsWith('img:')) return /^img:[a-z]{4,20}$/.test(v) ? v : null
   if (v.startsWith('sym:')) return Object.hasOwn(SYMBOLS, v.slice(4)) ? v : null
   const e = leadingEmoji(v)
   return e && e === v.trim() ? e : null
@@ -26,16 +27,17 @@ export function splitIcon(text: string): { icon: string | null; name: string } {
   const t = text.trim(), e = leadingEmoji(t)
   return e ? { icon: e, name: t.slice(e.length).trim() } : { icon: null, name: t }
 }
-export const iconText = (icon: string | null | undefined) => (!icon || /^(sym|img):/.test(icon) ? '' : icon)
+export const iconText = (icon: string | null | undefined) => (!icon || icon.startsWith('sym:') ? '' : icon)
 
-/** The label sets TabMarks ships: emoji, text, color and group. */
+/** The label sets TabMarks ships: emoji, text, color and group. Gray where TabMarks gives none. */
 export const DEFAULT_LABELS: readonly (readonly [icon: string, name: string, color: string, group: string])[] = [
-  ['❗', 'Important', 'red', 'General'], ['✏️', 'To do', 'blue', 'General'], ['⏳', 'Waiting', 'amber', 'General'], ['📖', 'Read later', 'teal', 'General'],
-  ['📝', 'Draft', '#6e7781', 'Pull requests'], ['👀', 'Awaiting review', '#d4a72c', 'Pull requests'], ['🔍', 'Reviewing', 'indigo', 'Pull requests'],
-  ['🔁', 'Changes requested', '#cf222e', 'Pull requests'], ['💬', 'Needs reply', 'orange', 'Pull requests'], ['✅', 'Approved', '#1f883d', 'Pull requests'],
-  ['🚀', 'Ready to merge', '#1f883d', 'Pull requests'], ['🔀', 'Merged', '#8250df', 'Pull requests'], ['🧪', 'CI running', '#0969da', 'Pull requests'],
-  ['❌', 'CI failing', '#cf222e', 'Pull requests'], ['⛔', 'Blocked', '#cf222e', 'Pull requests'], ['🧑‍💻', 'My PR', 'slate', 'Pull requests'],
-  ['🐛', 'Bug', 'red', 'Work'], ['🔥', 'Hotfix', 'orange', 'Work'], ['🚧', 'WIP', 'amber', 'Work'], ['📦', 'Release', 'violet', 'Work'],
-  ['🚢', 'Deploy', 'blue', 'Work'], ['📌', 'Reference', 'pink', 'Work'], ['🧭', 'Investigating', 'teal', 'Work']
+  ['❗', 'Important', 'gray', 'General'], ['✏️', 'To do', 'gray', 'General'], ['⏳', 'Waiting', 'gray', 'General'], ['📖', 'Read later', 'gray', 'General'],
+  ['📝', 'Draft', 'devdraft', 'Pull requests'], ['👀', 'Awaiting review', 'devreview', 'Pull requests'], ['🔍', 'Reviewing', 'indigo', 'Pull requests'],
+  ['🔁', 'Changes requested', 'devblocked', 'Pull requests'], ['💬', 'Needs reply', 'orange', 'Pull requests'], ['✅', 'Approved', 'devapproved', 'Pull requests'],
+  ['🚀', 'Ready to merge', 'devapproved', 'Pull requests'], ['🔀', 'Merged', 'devmerged', 'Pull requests'], ['🧪', 'CI running', 'devci', 'Pull requests'],
+  ['❌', 'CI failing', 'devblocked', 'Pull requests'], ['⛔', 'Blocked', 'devblocked', 'Pull requests'], ['🧑‍💻', 'My PR', 'gray', 'Pull requests'],
+  ['🐛', 'Bug', 'gray', 'Work'], ['🔥', 'Hotfix', 'orange', 'Work'], ['🚧', 'WIP', 'gray', 'Work'], ['📦', 'Release', 'gray', 'Work'],
+  ['🚢', 'Deploy', 'gray', 'Work'], ['📌', 'Reference', 'gray', 'Work'], ['🧭', 'Investigating', 'gray', 'Work']
 ]
-export const EMOJI = ['⭐', '❗', '❓', '✅', '❌', '⛔', '⏳', '👀', '🔍', '💬', '🔁', '🔀', '🚀', '🔥', '🐛', '🧪', '🚧', '📦', '🚢', '📌', '📝', '📖', '✏️', '🧭', '🔒', '🧑‍💻', '🤖', '💡', '🎨', '🧹', '🗄️', '🌐', '📊', '🎯', '☕', '🎉']
+/** Offered in the picker: the color emoji, the label emoji, and a few more. Any other can be typed. */
+export const EMOJI = [...new Set([...COLORS.map((c) => c.emoji), ...DEFAULT_LABELS.map(([e]) => e), '⭐', '❓', '🔒', '🤖', '💡', '🎨', '🧹', '🗄️', '🌐', '📊', '🎯', '☕', '🎉'])]

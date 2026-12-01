@@ -14,7 +14,8 @@ import { cleanEnv } from '../shared/env'
 import { Updater } from './updater'
 import type { UpdateInfo } from '../shared/update'
 
-const TEST = !!process.env.AM_HOME
+// AM_PREVIEW runs a separate copy for trying out, with normal windows and alerts.
+const TEST = !!process.env.AM_HOME && !process.env.AM_PREVIEW
 if (process.env.AM_HOME) app.setPath('userData', join(process.env.AM_HOME, 'app'))
 app.setName('AgentManager')
 if (!app.requestSingleInstanceLock()) app.exit(0)

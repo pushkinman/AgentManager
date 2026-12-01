@@ -1,10 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { groupTabs } from '../stores/commands'
 import { nameOf, op, set, ui, useUI } from '../stores/store'
-import { colorById, cssFill } from '@shared/marks'
-import { Toggle } from './bits'
+import { hex } from '../themes/colors'
+import { Swatches, Toggle } from './bits'
 import { Icon } from './icons'
-import { CurrentTags, IconPicker, Mark, MarkEditor, NoteBox } from './marks'
+import { IconPicker, LabelChooser, Mark } from './marks'
+
+/** Always open, and saved as you type. */
+function NoteBox({ id }: { id: string }) {
+  const t = useUI((s) => s.state.tabs.find((x) => x.id === id)), [v, setV] = useState(t?.note ?? ''), [said, setSaid] = useState(''), timer = useRef<ReturnType<typeof setTimeout> | null>(null), val = useRef(v)
+  const flush = () => { if (!timer.current) return; clearTimeout(timer.current); timer.current = null; void op({ op: 'tab.update', ids: [id], patch: { note: val.current.slice(0, 20000) } }).then(() => setSaid('Saved')) }
+  useEffect(() => flush, [])
+  return <>
+    <h5 className="row">Note<span className="spring" /><small>{said}</small></h5>
+    <textarea aria-label="Note" rows={2} placeholder="Jot something down for this tab…" value={v} onBlur={flush} onChange={(e) => { setV(e.target.value); val.current = e.target.value; setSaid('Saving…'); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(flush, 350) }} />
+  </>
+}
 
 /** Everything about a tab in one place: name, color, labels, group, pin, sound. */
 export function TabCard() {
@@ -38,14 +49,17 @@ export function TabCard() {
           if (e.key === 'Escape') { e.stopPropagation(); start.current = name; set({ card: null }) }
         }} />
         {t.name && <button className="link" onClick={() => { void op({ op: 'tab.rename', id: t.id, name: '' }).then(() => requestAnimationFrame(() => { const x = ui().state.tabs.find((y) => y.id === t.id); if (x) { start.current = nameOf(x); setName(nameOf(x)) } })) }}>Use automatic name</button>}
-        <div className="tm in"><NoteBox key={t.id} id={t.id} /></div>
-        <div className="tm in"><CurrentTags ids={[t.id]} /><MarkEditor ids={[t.id]} /></div>
-        <h5>Own icon</h5>
-        {icons ? <IconPicker value={t.icon} color={t.color} onPick={(icon) => void op({ op: 'tab.update', ids: [t.id], patch: { icon } })} /> : <div className="row"><button className="pill" onClick={() => setIcons(true)}>{t.icon ? <><Mark icon={t.icon} color={t.color} size={16} />Change</> : <><Icon n="plus" size={12} />Add an icon</>}</button>{t.icon && <button className="pill" onClick={() => void op({ op: 'tab.update', ids: [t.id], patch: { icon: null } })}>Remove</button>}</div>}
+        <NoteBox key={t.id} id={t.id} />
+        <h5>Color</h5>
+        <Swatches value={t.color} onPick={(color) => void op({ op: 'tab.update', ids: [t.id], patch: { color } })} />
+        <h5>Emoji</h5>
+        {icons ? <IconPicker value={t.icon} color={t.color} onPick={(icon) => void op({ op: 'tab.update', ids: [t.id], patch: { icon } })} /> : <div className="row"><button className="pill" onClick={() => setIcons(true)}>{t.icon ? <><Mark icon={t.icon} color={t.color} size={16} />Change</> : <><Icon n="plus" size={12} />Add an emoji</>}</button>{t.icon && <button className="pill" onClick={() => void op({ op: 'tab.update', ids: [t.id], patch: { icon: null } })}>Remove</button>}</div>}
+        <h5>Labels</h5>
+        <LabelChooser key={t.id} tabIds={[t.id]} compact />
         <h5>Group</h5>
         <div className="pills">
           <button className={`pill ${t.groupId ? '' : 'on'}`} aria-pressed={!t.groupId} onClick={() => void op({ op: 'tab.move', ids: [t.id], before: null, groupId: null })}>None</button>
-          {groups.map((g) => <button key={g.id} className={`pill ${t.groupId === g.id ? 'on' : ''}`} aria-pressed={t.groupId === g.id} onClick={() => void op({ op: 'tab.move', ids: [t.id], before: null, groupId: g.id })}><i className="gdot" style={{ ['--gc' as string]: cssFill(colorById(s.state.settings, g.color)) }} />{g.name}</button>)}
+          {groups.map((g) => <button key={g.id} className={`pill ${t.groupId === g.id ? 'on' : ''}`} aria-pressed={t.groupId === g.id} onClick={() => void op({ op: 'tab.move', ids: [t.id], before: null, groupId: g.id })}><i className="gdot" style={{ ['--gc' as string]: hex(g.color) }} />{g.name}</button>)}
           <button className="pill" onClick={() => { close(); groupTabs([t.id]) }}><Icon n="plus" size={12} />New</button>
         </div>
         <hr />

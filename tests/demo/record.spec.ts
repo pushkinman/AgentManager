@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { removeMark, setColor, setLabel } from '../../src/shared/marks'
 import { Rig } from '../e2e/app'
 
 // Records the landing page media: `pnpm build && pnpm demo`. Everything shown is made up.
@@ -78,8 +77,8 @@ test.beforeAll(async () => {
   await r.app.evaluate(({ BrowserWindow }, [w, h]) => { BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!) }, [W, H])
   s1 = await r.space('storefront'); const s2 = await r.space('docs-site'); t = {}
   for (const [k, n, kind, sp] of [['logs', 'Server logs', 'shell', s1], ['login', 'Login API', 'claude', s1], ['schema', 'Database schema', 'claude', s1], ['landing', 'Landing page', 'claude', s1], ['flaky', 'Flaky checkout test', 'claude', s1], ['docs', 'Rewrite quickstart', 'claude', s2]] as const) t[k] = await r.tab(sp, n, kind)
-  await r.c.call('op', { ops: [{ op: 'tab.pin', ids: [t.logs!.tabId], pinned: true }, { op: 'group.create', id: 'g', tabIds: [t.login!.tabId, t.schema!.tabId], name: 'Backend', color: 'blue' }, { op: 'group.create', id: 'h', tabIds: [t.landing!.tabId], name: 'Frontend', color: 'orange' }, { op: 'tab.update', ids: [t.flaky!.tabId], patch: { color: 'pink', colorSource: 'manual', icon: 'sym:bug' } }, { op: 'tab.update', ids: [t.landing!.tabId], patch: { icon: '🎨' } }] })
-  for (const [k, n] of [['login', 'Awaiting review'], ['schema', 'Ready to merge']] as const) { const st = (await r.state()).state; await r.c.call('op', { ops: setLabel([st.tabs.find((x) => x.id === t[k]!.tabId)!], st, st.labels.find((l) => l.name === n)!.id) }) }
+  await r.c.call('op', { ops: [{ op: 'tab.pin', ids: [t.logs!.tabId], pinned: true }, { op: 'group.create', id: 'g', tabIds: [t.login!.tabId, t.schema!.tabId], name: 'Backend', color: 'blue' }, { op: 'group.create', id: 'h', tabIds: [t.landing!.tabId], name: 'Frontend', color: 'orange' }, { op: 'tab.update', ids: [t.flaky!.tabId], patch: { color: 'pink', icon: '🐛' } }, { op: 'tab.update', ids: [t.landing!.tabId], patch: { icon: '🎨' } }] })
+  for (const [k, n] of [['login', 'Awaiting review'], ['schema', 'Ready to merge']] as const) { const st = (await r.state()).state; await r.c.call('op', { ops: [{ op: 'tab.label', ids: [t[k]!.tabId], labelId: st.labels.find((l) => l.name === n)!.id, on: true }] }) }
   await tab('flaky').click()
   for (const k of ['login', 'schema', 'landing', 'flaky', 'docs']) await expect.poll(async () => (await r.state()).runtime[t[k]!.terminalId]?.status).toBe('idle')
 })
@@ -97,19 +96,19 @@ test('record', async () => {
     await expect(page.locator('.waiting.hot')).toBeVisible({ timeout: 15000 }); await page.waitForTimeout(1500)
     await click('.waiting .wrow'); await page.waitForTimeout(1700)
   })
-  // 2. Marks by keyboard: label, color, every marked tab.
+  // 2. Labels by keyboard, then a color.
   await quiet(); await tab('flaky').click(); await dress(true)
-  await clip('marks', async () => {
-    await page.waitForTimeout(400); await page.keyboard.press('Meta+l'); await page.waitForTimeout(800); await type('hotf', 130); await page.waitForTimeout(500); await page.keyboard.press('Shift+Enter'); await page.waitForTimeout(800)
-    await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(500); await page.keyboard.press('Shift+Digit2'); await page.waitForTimeout(900); await page.keyboard.press('Shift+Digit6'); await page.waitForTimeout(800)
-    await click('.tm .color-opt[aria-label=Sunset]'); await page.waitForTimeout(800); await click('.tm .views button:nth-child(2)'); await page.waitForTimeout(2200); await page.keyboard.press('Escape')
+  await clip('labels', async () => {
+    await page.waitForTimeout(400); await page.keyboard.press('Meta+l'); await page.waitForTimeout(900); await type('hotf', 130); await page.waitForTimeout(500); await page.keyboard.press('Enter'); await page.waitForTimeout(800)
+    await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(600); await page.keyboard.press('3'); await page.waitForTimeout(900); await page.keyboard.press('2'); await page.waitForTimeout(1000); await page.keyboard.press('Escape'); await page.waitForTimeout(500)
+    await point(`[data-tab="${t.flaky!.tabId}"]`); await click(`[data-tab="${t.flaky!.tabId}"]`, { button: 'right' }); await page.waitForTimeout(700); await click('.menu .sw[aria-label=Teal]'); await page.waitForTimeout(900)
   })
-  await r.c.call('op', { ops: [...removeMark([t.flaky!.tabId]), ...setColor([t.flaky!.tabId], 'pink')] })
+  await r.c.call('op', { ops: [{ op: 'tab.clearLabels', ids: [t.flaky!.tabId] }, { op: 'tab.update', ids: [t.flaky!.tabId], patch: { color: 'pink' } }] })
   // 3. Rename by double-click, then everything else in the edit card.
   await dress(true)
   await clip('edit', async () => {
     const at = await point(`[data-tab="${t.landing!.tabId}"] .name`); await page.mouse.click(at.x, at.y); await page.waitForTimeout(120); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(700); await type(' v2', 110); await page.waitForTimeout(350); await page.keyboard.press('Enter'); await page.waitForTimeout(700)
-    await click('[data-title]'); await page.waitForTimeout(800); await click('.card textarea'); await type('check it on a small screen', 55); await page.waitForTimeout(700); await click('.card .color-opt[aria-label=Teal]'); await page.waitForTimeout(700); await click('.card .group-tabs button:has-text("General")'); await page.waitForTimeout(400); await click('.card .mchip[aria-label="To do"]'); await page.waitForTimeout(900); await page.keyboard.press('Escape')
+    await click('[data-title]'); await page.waitForTimeout(800); await click('.card textarea'); await type('check it on a small screen', 55); await page.waitForTimeout(700); await click('.card .sw[aria-label=Teal]'); await page.waitForTimeout(700); await click('.card .pills .lab.pick[aria-label="To do"]'); await page.waitForTimeout(900); await page.keyboard.press('Escape')
   })
   await r.c.call('op', { ops: [{ op: 'tab.rename', id: t.landing!.tabId, name: 'Landing page' }, { op: 'tab.update', ids: [t.landing!.tabId], patch: { note: 'check it on a small screen' } }] })
   // 4. Closing a tab by mistake, and quitting without stopping anything.
@@ -119,8 +118,9 @@ test('record', async () => {
   const nap = () => page.waitForTimeout(400)
   await quiet(); await tab('flaky').click(); await page.mouse.move(700, 500)
   for (const th of ['dark', 'light'] as const) { await theme(th); await quiet(); await still(`main-${th}`) }
-  await tab('schema').click(); await page.keyboard.press('Meta+l'); await nap(); await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await still('marks-light', '.tm'); await page.keyboard.press('Escape')
-  await page.keyboard.press('Meta+Shift+p'); await page.getByLabel('Search commands').fill('labels, colors'); await page.keyboard.press('Enter'); await page.getByRole('tab', { name: 'Colors' }).click(); await nap(); await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await still('colors', '.modal'); await page.keyboard.press('Escape'); await tab('flaky').click()
+  const blur = () => page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
+  await tab('schema').click(); await page.keyboard.press('Meta+e'); await nap(); await blur(); await still('card-light', '.card'); await page.keyboard.press('Escape')
+  await page.keyboard.press('Meta+Shift+p'); await page.getByLabel('Search commands').fill('manage labels'); await page.keyboard.press('Enter'); await nap(); await blur(); await still('labels-light', '.modal'); await page.keyboard.press('Escape'); await tab('flaky').click()
   await page.keyboard.press('Meta+Shift+p'); await page.getByLabel('Search commands').fill('tab'); await nap(); await still('palette', '.modal'); await page.keyboard.press('Escape')
   await theme('dark'); await page.keyboard.press('Meta+i'); await nap(); await still('inbox', '.modal'); await page.keyboard.press('Escape')
   await page.keyboard.press('Meta+,'); await page.getByRole('button', { name: 'Alerts' }).click(); await nap(); await page.evaluate(() => (document.activeElement as HTMLElement)?.blur()); await still('alerts', '.modal')

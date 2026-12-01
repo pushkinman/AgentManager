@@ -1,7 +1,8 @@
 import type { z } from 'zod'
 import { Group, Label, Profile, Settings, Snippet, Space, State, STATE_VERSION, Tab, TerminalMeta, ClosedTab } from './model'
 import { isObj, keepUnknown } from './keep'
-import { alignLabels, leaves, normalize } from './tabOps'
+import { alignMarks, dropOld, MARKS } from './align'
+import { leaves, normalize } from './tabOps'
 
 /** Raised only when older versions could misread newer data. `version` stays 1 so 0.1.x can still open the file. */
 export const SCHEMA = 2
@@ -23,7 +24,7 @@ function mend<T>(schema: z.ZodType<T>, value: unknown, where: string, r: ReadRes
     for (const issue of p.error.issues) {
       const k = String(issue.path[0] ?? '')
       if (!(k in copy)) continue
-      if (k === 'color') { if (copy.color === 'slate') continue; copy.color = 'slate' } else if (k === 'path' || k === 'name') { if (typeof copy[k] === 'string') continue; copy[k] = String(copy[k] ?? '') } else delete copy[k]
+      if (k === 'color') { if (copy.color === 'gray') continue; copy.color = 'gray' } else if (k === 'path' || k === 'name') { if (typeof copy[k] === 'string') continue; copy[k] = String(copy[k] ?? '') } else delete copy[k]
       changed = true
       r.repaired.push(`${where}.${k}`)
     }
@@ -71,8 +72,9 @@ export function readState(raw: unknown): ReadResult {
   }
   if (isObj(raw.ui)) s.ui = raw.ui
   s.labelsSeeded = raw.labelsSeeded === true
-  s.labelsAligned = true
-  if (raw.labelsAligned !== true) alignLabels(s)
+  const old = !(typeof raw.marks === 'number' && raw.marks >= MARKS)
+  if (old) alignMarks(s, raw)
+  s.marks = MARKS
   if (typeof raw.savedBy === 'string') s.savedBy = raw.savedBy
   if (typeof raw.deviceId === 'string' && /^[a-z0-9]{4,20}$/.test(raw.deviceId)) s.deviceId = raw.deviceId
   // A tab whose space is missing would otherwise vanish when tabs are put in order.
@@ -88,6 +90,7 @@ export function readState(raw: unknown): ReadResult {
   const labels = new Set(s.labels.map((l) => l.id))
   for (const t of s.tabs) { if (!leaves(t.root).some((l) => l.id === t.focusedPane)) t.focusedPane = leaves(t.root)[0]!.id; if (s.labels.length) t.labelIds = t.labelIds.filter((l) => labels.has(l)) }
   keepUnknown(raw, s)
+  if (old) dropOld(s)
   s.schema = SCHEMA
   return r
 }

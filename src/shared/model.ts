@@ -2,7 +2,6 @@ import { z } from 'zod'
 
 export const STATE_VERSION = 1
 
-export const PALETTE = ['slate', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'indigo', 'violet', 'pink'] as const
 /** Palette key or #rrggbb. */
 export const Color = z.string().regex(/^([a-z]+|#[0-9a-fA-F]{6})$/)
 export type Color = z.infer<typeof Color>
@@ -11,11 +10,7 @@ export const Label = z.object({
   id: z.string(), name: z.string(), color: Color,
   /** One emoji, or `sym:<id>`. */
   icon: z.string().max(40).nullable().default(null),
-  group: z.string().max(40).default('General'),
-  /** Picking the label also sets this color, unless the color was chosen by hand. */
-  colorId: z.string().max(40).nullable().default(null),
-  iconStyle: z.string().max(20).nullable().default(null),
-  symbol: z.string().max(20).nullable().default(null)
+  group: z.string().max(40).default('General')
 })
 export type Label = z.infer<typeof Label>
 
@@ -40,9 +35,6 @@ export const Tab = z.object({
   color: Color.nullable().default(null),
   icon: z.string().max(40).nullable().default(null),
   labelIds: z.array(z.string()).default([]),
-  colorSource: z.enum(['manual', 'label']).nullable().default(null),
-  /** Free text used instead of a saved label. */
-  customLabel: z.string().max(60).default(''),
   pinned: z.boolean().default(false),
   muted: z.boolean().default(false),
   settled: z.boolean().default(false),
@@ -62,7 +54,7 @@ export type Group = z.infer<typeof Group>
 
 export const Space = z.object({
   id: z.string(), name: z.string().nullable().default(null), path: z.string(),
-  color: Color.default('slate'), parentSpaceId: z.string().nullable().default(null),
+  color: Color.default('gray'), parentSpaceId: z.string().nullable().default(null),
   worktreeBranch: z.string().nullable().default(null)
 })
 export type Space = z.infer<typeof Space>
@@ -90,7 +82,7 @@ export const TerminalMeta = z.object({
 export type TerminalMeta = z.infer<typeof TerminalMeta>
 
 export const ClosedTab = z.object({
-  id: z.string(), at: z.number(), spacePath: z.string(), spaceName: z.string().nullable().default(null), spaceColor: Color.default('slate'),
+  id: z.string(), at: z.number(), spacePath: z.string(), spaceName: z.string().nullable().default(null), spaceColor: Color.default('gray'),
   groupName: z.string().nullable().default(null), groupColor: Color.nullable().default(null),
   tab: Tab, terminals: z.record(z.string(), TerminalMeta)
 })
@@ -141,17 +133,8 @@ export const Settings = z.object({
   restoreScreens: z.boolean().default(true),
   /** Extra folder, such as one in iCloud Drive, that also receives backups. */
   backupDir: z.string().default(''),
-  marks: z.object({
-    iconStyle: z.enum(['halo', 'tint', 'badge', 'emoji', 'symbol', 'none']).default('halo'), symbol: z.string().max(20).default('circle'),
-    showOn: z.enum(['both', 'icon', 'title']).default('both'), titleMarker: z.enum(['emoji', 'symbol', 'none']).default('emoji'),
-    labelStyle: z.enum(['full', 'emoji', 'none']).default('full'), prCycleGroup: z.string().default('Pull requests')
-  }).prefault({}),
-  customColors: z.array(z.object({ id: z.string().regex(/^[a-z]+$/), name: z.string().max(30), value: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), gradient: z.tuple([z.string().regex(/^#[0-9a-fA-F]{6}$/), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).optional(), emoji: z.string().max(40).default('') })).default([]),
-  /** Your own pictures, stored small as PNG. */
-  customIcons: z.array(z.object({ id: z.string().regex(/^[a-z]{4,20}$/), name: z.string().max(30), data: z.string().max(60_000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/) })).max(80).default([]),
-  colorPrefs: z.object({ emojis: z.record(z.string(), z.string()).default({}), hidden: z.array(z.string()).default([]) }).prefault({}),
   /** Label groups where picking one replaces the others, such as a pull request's status. */
-  exclusiveGroups: z.array(z.string()).default([]),
+  exclusiveGroups: z.array(z.string()).default(['Pull requests']),
   keys: z.record(z.string(), z.string()).default({})
 })
 export type Settings = z.infer<typeof Settings>
@@ -164,7 +147,8 @@ export const State = z.object({
   terminals: z.record(z.string(), TerminalMeta).default({}),
   labels: z.array(Label).default([]),
   labelsSeeded: z.boolean().default(false),
-  labelsAligned: z.boolean().default(false),
+  /** Raised when saved colors and labels are brought in line with the current set, once. */
+  marks: z.number().default(0),
   schema: z.number().default(2),
   /** Recently closed tabs, newest first. */
   closed: z.array(ClosedTab).default([]),

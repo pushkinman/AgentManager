@@ -4,6 +4,7 @@ import { existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Rig } from './app'
 import { DaemonClient } from '../../src/shared/client'
+import { COLORS, fill } from '../../src/shared/colors'
 
 let r: Rig, sp: string
 test.beforeEach(async () => { r = new Rig(); await r.launch(); sp = await r.space() })
@@ -75,14 +76,26 @@ test('drag and drop: reorder, drop onto a tab to group, drag out', async () => {
 })
 test('colors and labels: assign, bulk edit, filter, rename, delete; all survive a restart', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'), c = await r.tab(sp, 'C')
-  await chip(a.tabId).click({ button: 'right' }); await r.page.locator('.menu').getByRole('button', { name: 'Teal' }).click()
-  await expect.poll(async () => (await tabs())[0]!.color).toBe('teal'); await expect(chip(a.tabId)).toContainText('🩵')
-  await chip(a.tabId).click(); await chip(b.tabId).click({ modifiers: ['Meta'] }); await menu(a.tabId, 'Marks…')
-  const box = r.page.getByLabel('Quick pick a label or color'); await expect(box).toBeFocused(); await r.page.keyboard.type('hotf'); await r.page.keyboard.press('Enter')
-  await expect(r.page.locator('.tm')).toHaveCount(0)
-  await expect.poll(async () => (await tabs()).map((t) => [t.labelIds.length, t.color])).toEqual([[1, 'teal'], [1, 'orange'], [0, null]])
-  await r.page.getByRole('button', { name: 'Filter' }).click(); await r.page.locator('.menu').getByText('🔥 Hotfix').click(); await expect(chip(c.tabId)).toHaveCount(0); await expect(r.page.locator('[data-tab]')).toHaveCount(2)
-  await r.quit(); await r.launch(); await expect(chip(b.tabId)).toContainText('Hotfix'); expect((await tabs()).map((t) => [t.name, t.color])).toEqual([['A', 'teal'], ['B', 'orange'], ['C', null]])
+  await chip(a.tabId).click({ button: 'right' })
+  await r.page.getByRole('button', { name: 'Teal' }).click()
+  await expect.poll(async () => (await tabs())[0]!.color).toBe('teal')
+  await chip(a.tabId).click(); await chip(b.tabId).click({ modifiers: ['Meta'] })
+  await menu(a.tabId, 'Labels…')
+  await expect(r.page.getByLabel('Find or add a label')).toBeFocused()
+  await r.page.keyboard.type('🦊 urgent'); await r.page.keyboard.press('Enter')
+  await expect.poll(async () => (await tabs()).map((t) => t.labelIds.length).join('')).toBe('110')
+  await r.page.getByRole('button', { name: 'Manage labels' }).click()
+  await r.page.getByRole('button', { name: 'Edit urgent' }).click()
+  await r.page.getByLabel('Label name', { exact: true }).fill('today'); await r.page.keyboard.press('Enter')
+  await expect(chip(a.tabId).locator('.lab')).toHaveText('🦊today')
+  await r.page.keyboard.press('Escape')
+  await r.page.getByRole('button', { name: 'Filter' }).click(); await r.page.locator('.menu').getByText('today').click()
+  await expect(chip(c.tabId)).toHaveCount(0)
+  await expect(r.page.locator('[data-tab]')).toHaveCount(2)
+  await r.page.screenshot({ path: 'test-results/labels.png' })
+  await r.quit(); await r.launch()
+  await expect(chip(a.tabId).locator('.lab')).toHaveText('🦊today')
+  expect((await tabs()).map((t) => [t.name, t.color])).toEqual([['A', 'teal'], ['B', null], ['C', null]])
 })
 test('programs survive quitting and killing the app', async () => {
   const a = await r.tab(sp, 'A')
@@ -175,7 +188,7 @@ test('close asks first when an agent is working', async () => {
 test('every dialog opens and closes; light and dark look right', async () => {
   const a = await r.tab(sp, 'A', 'claude')
   await chip(a.tabId).click()
-  for (const [q, title] of [['settings', 'Settings'], ['resume', 'Resume a Claude session'], ['queue', 'Queue for A'], ['several', 'Send to several tabs'], ['snippets', 'Prompt snippets'], ['labels, colors', 'Labels, colors and icons'], ['worktree', 'New git worktree'], ['inbox', 'Inbox']] as const) {
+  for (const [q, title] of [['settings', 'Settings'], ['resume', 'Resume a Claude session'], ['queue', 'Queue for A'], ['several', 'Send to several tabs'], ['snippets', 'Prompt snippets'], ['manage labels', 'Labels'], ['worktree', 'New git worktree'], ['color this', 'Tab color'], ['inbox', 'Inbox']] as const) {
     await r.page.keyboard.press('Meta+Shift+p')
     await r.page.getByLabel('Search commands').fill(q); await r.page.keyboard.press('Enter')
     await expect(r.page.getByRole('dialog', { name: title, exact: true })).toBeVisible()
@@ -215,8 +228,8 @@ test('command line client', async () => {
   expect(am('wait', 'My tab', '--for', 'done', '--timeout', '10')).toMatch(/done|idle/)
   expect(am('read', 'My tab')).toContain('PROMPT<hello cli>')
   am('label', 'My tab', 'ci', '--color', 'red', '--icon', '🤖'); expect(am('ls')).toContain('🤖 ci'); am('rename', 'My tab', 'Renamed')
-  await expect(chip(a.tabId).locator('.item-label')).toHaveText('🤖ci')
-  await expect(chip(a.tabId).locator('.name')).toContainText('Renamed')
+  await expect(chip(a.tabId).locator('.lab')).toHaveText('🤖ci')
+  await expect(chip(a.tabId).locator('.name')).toHaveText('Renamed')
   expect(() => am('send', 'nope', 'x')).toThrow()
 })
 test('peek, put away and back, agents by label', async () => {
@@ -238,12 +251,12 @@ test('tab card: name, color, labels, group and switches in one place', async () 
   await expect(box).toHaveValue('Alpha'); await expect(box).toBeFocused()
   await r.page.keyboard.type(' two')
   await card.getByRole('button', { name: 'Purple' }).click()
-  await card.getByLabel('Quick pick a label or color').fill('bug'); await r.page.keyboard.press('Enter')
-  await expect(card.getByRole('button', { name: 'Remove Bug' })).toBeVisible()
-  await card.getByRole('button', { name: 'Add an icon' }).click(); await card.getByRole('button', { name: 'Rocket', exact: true }).click()
+  await card.getByLabel('Find or add a label').fill('urgent'); await r.page.keyboard.press('Enter')
+  await expect(card.getByRole('button', { name: 'Remove urgent' })).toBeVisible()
+  await card.getByRole('button', { name: 'Add an emoji' }).click(); await card.getByRole('button', { name: '🚀', exact: true }).click()
   await card.getByLabel('Notifications').click()
   await card.getByLabel('Pin to the top').click()
-  await expect.poll(async () => { const t = (await tabs()).find((x) => x.id === a.tabId)!; return [t.name, t.color, t.labelIds.length, t.muted, t.pinned, t.icon] }).toEqual(['Alpha two', 'purple', 1, true, true, 'sym:rocket'])
+  await expect.poll(async () => { const t = (await tabs()).find((x) => x.id === a.tabId)!; return [t.name, t.color, t.labelIds.length, t.muted, t.pinned, t.icon] }).toEqual(['Alpha two', 'purple', 1, true, true, '🚀'])
   await r.page.keyboard.press('Escape'); await expect(card).toHaveCount(0)
   // Esc while typing a name discards it.
   await chip(b.tabId).hover(); await chip(b.tabId).getByRole('button', { name: 'Edit Beta' }).click()
@@ -324,48 +337,85 @@ test('claude typed in a terminal keeps alerts with text, meters and resume', asy
   await expect.poll(async () => (await r.state()).runtime[a.terminalId]!.meter.contextPct).toBe(42)
   expect((await r.state()).state.terminals[a.terminalId]).toMatchObject({ kind: 'claude', sessionId: expect.any(String) })
 })
-test('marks panel: keys, one label, colors, custom text, note, copy, icon styles and titles', async () => {
+test('icon labels: starter sets, fast picker keys, one-at-a-time, display styles, filter', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B')
-  const get = async (id: string) => { const s = (await r.state()).state, t = s.tabs.find((x) => x.id === id)!; return [t.labelIds.map((l) => s.labels.find((x) => x.id === l)!.name)[0] ?? (t.customLabel || null), t.color] }
-  const panel = r.page.locator('.tm'), box = r.page.getByLabel('Quick pick a label or color'), open = async (id: string) => { await chip(id).click(); await r.page.keyboard.press('Meta+l'); await expect(box).toBeFocused() }
-  await open(a.tabId)
-  await expect(panel.getByRole('tablist', { name: 'Label groups' }).getByRole('tab')).toHaveText(['General', 'Pull requests', 'Work']); await expect(panel.locator('.color-opt')).toHaveCount(24)
-  await r.page.keyboard.press('ArrowRight'); await r.page.keyboard.press('Shift+Digit2'); await expect.poll(() => get(a.tabId)).toEqual(['Awaiting review', 'devreview']); await expect(panel).toBeVisible()
-  await expect(chip(a.tabId)).toContainText('🟨'); await expect(chip(a.tabId)).toContainText('👀Awaiting review'); await expect(chip(a.tabId).locator('.micon')).toHaveAttribute('data-style', 'halo')
-  await panel.screenshot({ path: 'test-results/marks-mark.png' })
-  await r.page.keyboard.press('6'); await expect(panel).toHaveCount(0); await expect.poll(() => get(a.tabId)).toEqual(['Approved', 'devapproved'])
-  await open(a.tabId); await panel.getByRole('button', { name: 'Pink', exact: true }).click(); await expect.poll(() => get(a.tabId)).toEqual(['Approved', 'pink']); await box.focus(); await r.page.keyboard.press('Shift+Digit8'); await expect.poll(() => get(a.tabId)).toEqual(['Merged', 'pink']); await expect(chip(a.tabId).locator('.micon')).toHaveAttribute('data-style', 'symbol')
-  await panel.getByRole('button', { name: 'Remove color' }).click(); await panel.getByRole('button', { name: 'Remove Merged' }).click(); await expect.poll(() => get(a.tabId)).toEqual([null, null])
-  await box.focus(); await r.page.keyboard.type('ask Sam'); await expect(panel.getByRole('option', { selected: true })).toContainText('Label as “ask Sam”'); await r.page.keyboard.press('Enter'); await expect.poll(() => get(a.tabId)).toEqual(['ask Sam', null]); await expect(chip(a.tabId)).toContainText('ask Sam')
-  await open(a.tabId); await r.page.keyboard.press('0'); await expect.poll(() => get(a.tabId)).toEqual([null, null]); await r.page.keyboard.type('sunset'); await r.page.keyboard.press('Shift+Enter'); await expect.poll(() => get(a.tabId)).toEqual([null, 'sunset']); await expect(panel).toBeVisible()
-  await r.page.keyboard.press('Meta+Backspace'); await expect.poll(() => get(a.tabId)).toEqual([null, null])
-  await panel.getByLabel('Note').fill('ping Maria'); await expect.poll(async () => (await tabs())[0]!.note).toBe('ping Maria'); await r.page.keyboard.press('Escape'); await expect(panel).toHaveCount(0); await expect(chip(a.tabId)).toContainText('📝ping Maria')
-  // Copy gives exactly what TabMarks would show.
-  await open(b.tabId); await r.page.keyboard.type('awa'); await r.page.keyboard.press('Enter'); await open(b.tabId); await panel.getByRole('button', { name: 'Copy tab name' }).click(); expect(await r.page.evaluate(() => navigator.clipboard.readText().catch(() => ''))).toMatch(/^(🟨 \[👀 Awaiting review\] B)?$/)
-  // Tabs view.
-  await panel.getByRole('tab', { name: /^Tabs/ }).click(); await expect(panel.locator('.item')).toHaveCount(2); await expect(panel.locator('.group-head')).toHaveText(['🟨Review· 1', 'No color· 1']); await panel.screenshot({ path: 'test-results/marks-tabs.png' })
-  await panel.getByRole('tab', { name: 'Pull requests' }).click(); await expect(panel.locator('.item')).toHaveCount(1); await panel.getByRole('tab', { name: 'With notes' }).click(); await expect(panel.locator('.item')).toContainText('ping Maria'); await panel.getByRole('tab', { name: 'All' }).click(); await panel.getByRole('button', { name: 'Unmark B' }).click(); await expect.poll(() => get(b.tabId)).toEqual([null, null])
-  await panel.getByRole('button', { name: 'A', exact: true }).click(); await expect(chip(a.tabId)).toHaveAttribute('aria-selected', 'true')
-  // Settings view.
-  await open(b.tabId); await r.page.keyboard.type('bug'); await r.page.keyboard.press('Shift+Enter'); await panel.getByRole('button', { name: 'Blue', exact: true }).click(); await panel.getByRole('tab', { name: 'Settings' }).click(); await panel.screenshot({ path: 'test-results/marks-settings.png' })
-  for (const [n, v] of [['Full color', 'tint'], ['Badge dot', 'badge'], ['Label emoji badge', 'emoji'], ['Symbol', 'symbol'], ['Halo ring', 'halo']]) { await panel.getByRole('radiogroup', { name: 'Icon style' }).getByRole('radio', { name: n, exact: true }).click(); await expect(chip(b.tabId).locator('.micon')).toHaveAttribute('data-style', v!) }
-  await panel.getByRole('radiogroup', { name: 'Icon style' }).getByRole('radio', { name: 'None' }).click(); await expect(chip(b.tabId).locator('.micon')).toHaveCount(0); await panel.getByRole('radio', { name: 'Star' }).click(); await panel.getByRole('radiogroup', { name: 'Title marker' }).getByRole('radio', { name: 'Symbol' }).click(); await expect(chip(b.tabId).locator('.mk').first()).toHaveText('★')
-  await panel.getByRole('radio', { name: 'Emoji only' }).click(); await expect(chip(b.tabId).locator('.mk')).toHaveText(['★', '🐛']); await panel.getByRole('radio', { name: 'Hidden' }).click(); await expect(chip(b.tabId).locator('.mk')).toHaveText(['★'])
+  const names = async (id: string) => { const s = (await r.state()).state; return s.tabs.find((t) => t.id === id)!.labelIds.map((l) => s.labels.find((x) => x.id === l)!.name) }
+  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+l')
+  const d = r.page.getByRole('dialog', { name: 'Labels for A' }), box = d.getByLabel('Find or add a label')
+  await expect(box).toBeFocused()
+  await expect(d.getByRole('tab')).toHaveText(['General', 'Pull requests', 'Work'])
+  await r.page.keyboard.press('ArrowRight')
+  await expect(d.getByRole('tab', { selected: true })).toHaveText('Pull requests')
+  await r.page.keyboard.press('2'); await expect.poll(() => names(a.tabId)).toEqual(['Awaiting review'])
+  await expect(chip(a.tabId).locator('.lab')).toHaveText('👀Awaiting review')
+  // A pull request has one status: picking another replaces it.
+  await r.page.keyboard.press('6'); await expect.poll(() => names(a.tabId)).toEqual(['Approved'])
+  await r.page.keyboard.type('hotf'); await r.page.keyboard.press('Enter'); await expect.poll(() => names(a.tabId)).toEqual(['Approved', 'Hotfix'])
+  await expect(box).toHaveValue('')
+  await r.page.screenshot({ path: 'test-results/label-picker.png' })
+  await r.page.keyboard.press('Meta+Backspace'); await expect.poll(() => names(a.tabId)).toEqual([])
+  await r.page.keyboard.type('zebra crossing'); await r.page.keyboard.press('Enter'); await expect.poll(() => names(a.tabId)).toEqual(['zebra crossing'])
+  await r.page.keyboard.press('Escape')
+  // Digits typed in the terminal are not label shortcuts.
+  await r.page.keyboard.type('1'); expect(await names(a.tabId)).toEqual(['zebra crossing'])
+  // Icon-only style puts the emoji beside the name; a label without an icon keeps its text.
+  await chip(b.tabId).click(); await r.page.keyboard.press('Meta+l'); await r.page.keyboard.type('bug'); await r.page.keyboard.press('Enter'); await r.page.keyboard.press('Escape')
+  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Emoji only' }).click(); await r.page.keyboard.press('Escape')
+  await expect(chip(b.tabId).getByRole('img', { name: 'Bug' })).toHaveText('🐛'); await expect(chip(b.tabId).locator('.lab')).toHaveCount(0)
+  await expect(chip(a.tabId).locator('.lab')).toHaveText('zebra crossing')
+  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Text only' }).click(); await r.page.keyboard.press('Escape')
+  await expect(chip(b.tabId).locator('.lab')).toHaveText('Bug')
+  // Only labels in use are offered as filters.
+  await r.page.getByRole('button', { name: 'Filter by label' }).click()
+  await expect(r.page.locator('.menu')).toContainText('🐛 Bug'); await expect(r.page.locator('.menu')).not.toContainText('Approved')
+  await r.page.locator('.menu').getByText('🐛 Bug').click(); await expect(chip(a.tabId)).toHaveCount(0)
 })
-test('labels and colors editor: labels, groups, label colors, custom gradient, emoji, hiding', async () => {
-  const a = await r.tab(sp, 'A'), st = async () => (await r.state()).state
-  await r.page.keyboard.press('Meta+Shift+p'); await r.page.getByLabel('Search commands').fill('labels, colors'); await r.page.keyboard.press('Enter'); const d = r.page.getByRole('dialog', { name: 'Labels, colors and icons' })
-  await d.getByRole('region', { name: 'Work' }).getByRole('button', { name: 'Add label' }).click(); const row = d.getByRole('group', { name: 'New label' }); await row.getByLabel('Name of New label').fill('Fox'); await r.page.keyboard.press('Enter')
-  const fox = d.getByRole('group', { name: 'Fox' }); await fox.getByLabel('Emoji of Fox').fill('🦊'); await fox.getByLabel('Color of Fox').selectOption('aurora'); await fox.getByLabel('Icon style of Fox').selectOption('symbol'); await fox.getByLabel('Symbol of Fox').selectOption('star')
-  await expect.poll(async () => (await st()).labels.find((l) => l.name === 'Fox')).toMatchObject({ icon: '🦊', group: 'Work', colorId: 'aurora', iconStyle: 'symbol', symbol: 'star' })
-  await d.getByRole('button', { name: 'Move To do up' }).click(); await expect.poll(async () => (await st()).labels.filter((l) => l.group === 'General').map((l) => l.name)).toEqual(['To do', 'Important', 'Waiting', 'Read later'])
-  await d.getByLabel('New group').fill('Mine'); await r.page.keyboard.press('Enter'); await expect(d.getByRole('region', { name: 'Mine' })).toBeVisible()
-  await d.screenshot({ path: 'test-results/label-editor.png' })
-  await r.c.call('op', { ops: [{ op: 'tab.label', ids: [a.tabId], labelId: (await st()).labels.find((l) => l.name === 'Bug')!.id, on: true }] }); await d.getByRole('button', { name: 'Delete Bug' }).click(); await r.page.getByRole('button', { name: 'Delete label' }).click(); await expect.poll(async () => (await st()).tabs[0]!.labelIds).toEqual([])
-  await d.getByRole('button', { name: 'Restore starter labels' }).click(); await expect.poll(async () => (await st()).labels.some((l) => l.name === 'Bug')).toBe(true)
-  await d.getByRole('tab', { name: 'Colors' }).click(); await d.getByRole('button', { name: 'Add color' }).click(); const c = d.getByRole('group', { name: 'My color' }); await c.getByLabel('Name of My color').fill('Dusk'); await r.page.keyboard.press('Enter'); const dusk = d.getByRole('group', { name: 'Dusk' }); await dusk.getByLabel('Kind of Dusk').selectOption('gradient'); await dusk.getByLabel('Emoji of Dusk').fill('🌒'); await d.getByLabel('Emoji of Red').fill('🍎'); await d.getByRole('switch', { name: 'Show Blue' }).click()
-  await expect.poll(async () => (await st()).settings).toMatchObject({ customColors: [{ name: 'Dusk', gradient: ['#5b5bd6', '#d6336c'], emoji: '🌒' }], colorPrefs: { emojis: { red: '🍎' }, hidden: ['blue'] } }); await d.screenshot({ path: 'test-results/color-editor.png' }); await r.page.keyboard.press('Escape')
-  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+l'); await expect(r.page.locator('.tm .color-opt')).toHaveCount(24); await r.page.locator('.tm').getByRole('button', { name: 'Dusk' }).click(); await expect(chip(a.tabId)).toContainText('🌒'); await expect(r.page.locator('.tm').getByRole('button', { name: 'Red', exact: true })).toContainText('🍎'); await expect(r.page.locator('.tm').getByRole('button', { name: 'Blue', exact: true })).toHaveCount(0)
+test('tab emoji: pick, type any, refusal of text, remove, survive restart', async () => {
+  const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B')
+  await menu(a.tabId, 'Emoji…')
+  await r.page.getByRole('button', { name: '🔀', exact: true }).click()
+  await expect(chip(a.tabId).locator('.tmark')).toHaveText('🔀')
+  await r.page.getByLabel('Any emoji').fill('not emoji'); await expect(r.page.getByRole('alert')).toHaveText("That isn't an emoji.")
+  expect((await tabs())[0]!.icon).toBe('🔀')
+  await r.page.getByLabel('Any emoji').fill('👩🏽‍🚀'); await expect.poll(async () => (await tabs())[0]!.icon).toBe('👩🏽‍🚀')
+  await r.page.keyboard.press('Escape')
+  await chip(a.tabId).click(); await chip(b.tabId).click({ modifiers: ['Meta'] })
+  await menu(b.tabId, 'Emoji…'); await r.page.getByRole('button', { name: '🔥', exact: true }).click(); await r.page.keyboard.press('Escape')
+  await expect.poll(async () => (await tabs()).map((t) => t.icon)).toEqual(['🔥', '🔥'])
+  await r.quit(); await r.launch()
+  await expect(chip(b.tabId).locator('.tmark')).toHaveText('🔥')
+  await chip(b.tabId).click(); await r.page.keyboard.press('Meta+e')
+  await r.page.getByRole('dialog', { name: 'Edit tab' }).getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(chip(b.tabId).locator('.tmark')).toHaveCount(0)
+})
+test('label manager: create, edit icon and group, reorder, one at a time, merge, delete, restore', async () => {
+  const a = await r.tab(sp, 'A'), labels = async () => (await r.state()).state.labels
+  await r.page.keyboard.press('Meta+Shift+p'); await r.page.getByLabel('Search commands').fill('manage labels'); await r.page.keyboard.press('Enter')
+  const d = r.page.getByRole('dialog', { name: 'Labels', exact: true })
+  await d.getByLabel('New label name').fill('🦊 Fox'); await d.getByLabel('Label group', { exact: true }).fill('Animals'); await d.getByRole('button', { name: 'Create' }).click()
+  await d.getByRole('group', { name: 'Label emoji' }).getByRole('button', { name: '⭐', exact: true }).click()
+  await d.getByRole('button', { name: 'Purple' }).click()
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(async () => (await labels()).find((l) => l.name === 'Fox')).toMatchObject({ icon: '⭐', color: 'purple', group: 'Animals' })
+  await d.getByRole('button', { name: 'Move To do up' }).click()
+  await expect.poll(async () => (await labels()).filter((l) => l.group === 'General').map((l) => l.name)).toEqual(['To do', 'Important', 'Waiting', 'Read later'])
+  await d.getByRole('button', { name: 'Move To do down' }).click()
+  await expect.poll(async () => (await labels()).filter((l) => l.group === 'General')[0]!.name).toBe('Important')
+  await d.getByRole('region', { name: 'Work' }).getByLabel('One at a time').click()
+  await expect.poll(async () => (await r.state()).state.settings.exclusiveGroups).toEqual(['Pull requests', 'Work'])
+  await r.page.screenshot({ path: 'test-results/label-manager.png' })
+  const fox = (await labels()).find((l) => l.name === 'Fox')!
+  await r.c.call('op', { ops: [{ op: 'tab.label', ids: [a.tabId], labelId: fox.id, on: true }] })
+  await d.getByRole('button', { name: 'Edit Fox' }).click(); await d.getByLabel('Merge into').selectOption({ label: '🐛 Bug' })
+  const bug = (await labels()).find((l) => l.name === 'Bug')!
+  await expect.poll(async () => (await tabs())[0]!.labelIds).toEqual([bug.id])
+  await d.getByRole('button', { name: 'Edit Bug' }).click(); await d.getByRole('button', { name: 'Delete' }).click()
+  await r.page.getByRole('button', { name: 'Delete label' }).click()
+  await expect.poll(async () => (await tabs())[0]!.labelIds).toEqual([])
+  // Deleted starter labels stay deleted across a service restart, until restored.
+  await d.getByRole('button', { name: 'Restore starter labels' }).click()
+  await expect.poll(async () => (await labels()).some((l) => l.name === 'Bug')).toBe(true)
+  expect((await labels()).length).toBe(23)
 })
 test('double-click renames: row, toolbar title, top strip, and while the list moves', async () => {
   const a = await r.tab(sp, 'Alpha', 'claude'), b = await r.tab(sp, 'Beta'), box = r.page.getByRole('textbox', { name: 'Tab name' })
@@ -382,53 +432,12 @@ test('double-click renames: row, toolbar title, top strip, and while the list mo
   await r.page.waitForTimeout(800); await chip(b.tabId).click(); await r.page.waitForTimeout(900); await chip(b.tabId).click(); await expect(box).toHaveCount(0)
   await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Along the top' }).click(); await r.page.keyboard.press('Escape'); await twice(`.strip [data-tab="${b.tabId}"]`); await expect(box).toHaveValue('Beta'); await r.page.keyboard.type('!'); await r.page.keyboard.press('Enter'); await expect.poll(() => name(b.tabId)).toBe('Beta!')
 })
-test('marks are drawn pixel for pixel as TabMarks draws them', async () => {
-  const { readFileSync } = await import('node:fs')
-  const a = await r.tab(sp, 'A'); await chip(a.tabId).click()
-  const ref = ['symbols', 'favicon'].map((f) => readFileSync(resolve(`tests/fixtures/tabmarks/lib/${f}.js`), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n')
-  const { BUILTIN_COLORS, ICON_STYLES } = await import('../../src/shared/marks'); const { SYMBOLS } = await import('../../src/shared/icons')
-  // What the app really painted, against TabMarks' code run on the same input.
-  let n = 0
-  for (const style of ICON_STYLES.map(([x]) => x).filter((x) => x !== 'none')) for (const c of [BUILTIN_COLORS[0]!, BUILTIN_COLORS[14]!, BUILTIN_COLORS[19]!]) for (const symbol of style === 'symbol' ? Object.keys(SYMBOLS) : ['circle']) {
-    await r.c.call('op', { ops: [{ op: 'settings', patch: { marks: { iconStyle: style, symbol, showOn: 'both', titleMarker: 'emoji', labelStyle: 'full', prCycleGroup: 'Pull requests' } } }, { op: 'tab.clearLabels', ids: [a.tabId] }, { op: 'tab.label', ids: [a.tabId], labelId: (await r.state()).state.labels.find((l) => l.name === 'Bug')!.id, on: true }, { op: 'tab.update', ids: [a.tabId], patch: { color: c.id, colorSource: 'manual' } }] })
-    const key = `${style} ${c.id} ${symbol}`
-    const diff = async () => r.page.evaluate(({ ref, style, symbol, color, id }) => {
-      const cv = document.querySelector<HTMLCanvasElement>(`[data-tab="${id}"] .micon`); if (!cv || cv.dataset.style !== style) return -1
-      const src = document.createElement('canvas'); src.width = src.height = 64; const x = src.getContext('2d')!; x.fillStyle = '#24292f'; x.beginPath(); x.roundRect(0, 0, 64, 64, 15); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 6; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(17, 20); x.lineTo(30, 32); x.lineTo(17, 44); x.moveTo(35, 45); x.lineTo(48, 45); x.stroke()
-      const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height
-      const f = (window as unknown as { __tm?: (c: CanvasRenderingContext2D, o: object, s: number) => void }).__tm; if (!f) return -2
-      f(o.getContext('2d')!, { bitmap: style === 'symbol' ? null : src, color, style, symbol, emoji: '🐛' }, o.width)
-      const p = cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data, q = o.getContext('2d')!.getImageData(0, 0, o.width, o.height).data; let k = 0; for (let i = 0; i < p.length; i++) if (Math.abs(p[i]! - q[i]!) > 2) k++
-      void ref; return k
-    }, { ref, style, symbol, color: { value: c.value, gradient: c.gradient }, id: a.tabId })
-    if (!n) await r.page.context().newCDPSession(r.page).then((s) => s.send('Runtime.evaluate', { expression: `(() => { ${ref}\n; window.__tm = drawMarkedIcon })()` }))
-    await expect.poll(diff, { message: key, timeout: 4000 }).toBe(0); n++
-  }
-  expect(n).toBe(4 * 3 + 18 * 3)
-})
-test('own icons: add pictures, use, rename, delete; refuses what is not a picture; survives a restart', async () => {
-  const a = await r.tab(sp, 'A'), st = async () => (await r.state()).state
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVQImWP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64')
-  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><script>window.__pwned=1</script><rect width="300" height="100" fill="red" onload="window.__pwned=1"/></svg>')
-  await r.page.keyboard.press('Meta+Shift+p'); await r.page.getByLabel('Search commands').fill('labels, colors'); await r.page.keyboard.press('Enter'); const d = r.page.getByRole('dialog', { name: 'Labels, colors and icons' }); await d.getByRole('tab', { name: 'Icons' }).click()
-  const [ch] = await Promise.all([r.page.waitForEvent('filechooser'), d.getByRole('button', { name: 'Add pictures…' }).click()])
-  await ch.setFiles([{ name: 'logo.png', mimeType: 'image/png', buffer: png }, { name: 'wide.svg', mimeType: 'image/svg+xml', buffer: svg }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hi') }, { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('nope') }])
-  await expect.poll(async () => (await st()).settings.customIcons.map((c) => c.name)).toEqual(['logo', 'wide']); expect(await r.page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
-  await d.getByLabel('Name of logo').fill('Brand'); await r.page.keyboard.press('Enter'); await expect(d.getByRole('group', { name: 'Brand' })).toBeVisible(); await d.screenshot({ path: 'test-results/icon-editor.png' }); await r.page.keyboard.press('Escape')
-  await menu(a.tabId, 'Own icon…'); await r.page.getByRole('button', { name: 'Brand' }).click(); await r.page.keyboard.press('Escape'); await expect(chip(a.tabId).locator('.tmark img')).toBeVisible()
-  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+l'); await r.page.locator('.tm').getByRole('button', { name: 'Blue', exact: true }).click(); await expect(chip(a.tabId).locator('.micon')).toHaveAttribute('data-style', 'halo'); await r.page.keyboard.press('Escape')
-  // The picture itself is inside the ring.
-  await expect.poll(() => chip(a.tabId).locator('.micon').evaluate((c: HTMLCanvasElement) => { const p = c.getContext('2d')!.getImageData(c.width / 2, c.height / 2, 1, 1).data; return p[3]! > 200 })).toBe(true)
-  await r.quit(); await r.launch(); await expect(chip(a.tabId).locator('.micon')).toBeVisible()
-  await r.c.call('op', { ops: [{ op: 'settings', patch: { customIcons: [] } }, { op: 'tab.update', ids: [a.tabId], patch: { color: null } }] }); await expect(chip(a.tabId).locator('.tmark img')).toHaveCount(0)
-  for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://example.com/a.png', 'javascript:alert(1)']) await expect(r.c.call('op', { ops: [{ op: 'settings', patch: { customIcons: [{ id: 'iaaaa', name: 'x', data: bad }] } }] })).rejects.toThrow()
-})
 test('the note is its own section in the edit view: already open, saves as you type, shows on the tab', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'), card = r.page.getByRole('dialog', { name: 'Edit tab' }), note = card.getByRole('textbox', { name: 'Note' })
   const saved = async (id: string) => (await tabs()).find((t) => t.id === id)!.note
   await chip(a.tabId).click(); await r.page.keyboard.press('Meta+e'); await expect(note).toBeVisible(); await note.fill('ping Maria at 3pm'); await expect(card.getByText('Saved')).toBeVisible(); expect(await saved(a.tabId)).toBe('ping Maria at 3pm'); await card.screenshot({ path: 'test-results/edit-card.png' })
   // Closing at once still keeps the last words, and Escape in the note does not discard them.
-  await note.fill('ping Maria at 4pm'); await r.page.keyboard.press('Escape'); await expect(card).toHaveCount(0); await expect.poll(() => saved(a.tabId)).toBe('ping Maria at 4pm'); await expect(chip(a.tabId)).toContainText('📝ping Maria at 4pm')
+  await note.fill('ping Maria at 4pm'); await r.page.keyboard.press('Escape'); await expect(card).toHaveCount(0); await expect.poll(() => saved(a.tabId)).toBe('ping Maria at 4pm'); await expect(chip(a.tabId)).toContainText('ping Maria at 4pm')
   await chip(b.tabId).click(); await r.page.keyboard.press('Meta+e'); await expect(note).toHaveValue(''); await r.page.keyboard.press('Escape')
   await menu(a.tabId, 'Note'); await expect(note).toBeFocused(); await expect(note).toHaveValue('ping Maria at 4pm'); await r.page.keyboard.type('!'); await r.page.mouse.click(5, 300); await expect.poll(() => saved(a.tabId)).toBe('ping Maria at 4pm!')
 })
@@ -450,23 +459,21 @@ test('the settings button is a gear', async () => {
   const d = await r.page.getByRole('button', { name: 'Settings' }).locator('svg').evaluate((e) => ({ paths: e.querySelectorAll('path').length, hole: e.querySelectorAll('circle').length, points: e.querySelector('path')!.getAttribute('d')!.split('L').length }))
   expect(d).toEqual({ paths: 1, hole: 1, points: 32 }); await r.page.locator('.sfoot').screenshot({ path: 'test-results/gear.png' })
 })
-test('tab icons: symbols, emoji, refusal of text, remove, survive restart', async () => {
-  const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B')
-  await menu(a.tabId, 'Own icon…')
-  await r.page.getByRole('button', { name: 'Merge', exact: true }).click()
-  await expect(chip(a.tabId).locator('.tmark canvas')).toBeVisible()
-  await r.page.getByLabel('Any emoji').fill('not emoji'); await expect(r.page.getByRole('alert')).toHaveText("That isn't an emoji.")
-  expect((await tabs())[0]!.icon).toBe('sym:merge')
-  await r.page.getByLabel('Any emoji').fill('👩🏽‍🚀'); await expect.poll(async () => (await tabs())[0]!.icon).toBe('👩🏽‍🚀')
-  await r.page.keyboard.press('Escape')
-  await chip(a.tabId).click(); await chip(b.tabId).click({ modifiers: ['Meta'] })
-  await menu(b.tabId, 'Own icon…'); await r.page.getByRole('button', { name: 'Flag', exact: true }).click(); await r.page.keyboard.press('Escape')
-  await expect.poll(async () => (await tabs()).map((t) => t.icon)).toEqual(['sym:flag', 'sym:flag'])
-  await r.quit(); await r.launch()
-  await expect(chip(b.tabId).locator('.tmark canvas')).toBeVisible()
-  await chip(b.tabId).click(); await r.page.keyboard.press('Meta+e')
-  await r.page.getByRole('dialog', { name: 'Edit tab' }).getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(chip(b.tabId).locator('.tmark')).toHaveCount(0)
+test('colors are the 24 with their emoji, in the card, menus and label editor; nothing of the 0.3 marks panel is left', async () => {
+  const a = await r.tab(sp, 'A'); await chip(a.tabId).click(); await r.page.keyboard.press('Meta+e')
+  const card = r.page.getByRole('dialog', { name: 'Edit tab' }), want = COLORS.map((c) => c.emoji)
+  await expect(card.locator('.swatches button:not(.none)')).toHaveText(want)
+  for (const c of COLORS) { await card.getByRole('button', { name: c.name, exact: true }).click(); await expect.poll(async () => (await tabs())[0]!.color).toBe(c.id); await expect.poll(() => chip(a.tabId).evaluate((e) => (e as HTMLElement).style.getPropertyValue('--tc'))).toBe(fill(c.id)) }
+  await card.screenshot({ path: 'test-results/edit-card.png' })
+  await card.getByRole('button', { name: 'No color' }).click(); await expect.poll(async () => (await tabs())[0]!.color).toBeNull()
+  // Picking a label never changes the tab's color.
+  await card.getByLabel('Find or add a label').fill('hotf'); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await tabs())[0]!.labelIds.length).toBe(1); expect((await tabs())[0]!.color).toBeNull()
+  await expect(card.getByRole('tab')).toHaveText(['General', 'Pull requests', 'Work']); await r.page.keyboard.press('Escape')
+  await chip(a.tabId).click({ button: 'right' }); await expect(r.page.locator('.menu .swatches button:not(.none)')).toHaveText(want); await r.page.locator('.menu').first().screenshot({ path: 'test-results/menu.png' })
+  for (const x of ['Marks…', 'Own icon…', 'Copy tab name', 'Remove color and label']) await expect(r.page.locator('.menu').getByText(x, { exact: true })).toHaveCount(0)
+  await r.page.keyboard.press('Escape'); await r.page.keyboard.press('Meta+l'); await expect(r.page.getByRole('dialog', { name: 'Labels for A' })).toBeVisible(); await expect(r.page.locator('.tm')).toHaveCount(0); await r.page.keyboard.press('Escape')
+  await r.page.keyboard.press('Meta+,'); await expect(r.page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Marks' })).toHaveCount(0); await r.page.keyboard.press('Escape')
+  await expect(r.page.locator('canvas.micon')).toHaveCount(0)
 })
 test('typing lands in the terminal after clicking a tab, its space, or closing a dialog; never while renaming', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B')

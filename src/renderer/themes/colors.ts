@@ -1,9 +1,5 @@
 import type { ITheme } from '@xterm/xterm'
-export const SWATCH: Record<string, string> = {
-  slate: '#8b95a1', red: '#e5646a', orange: '#e58a4f', amber: '#d9ad3c', green: '#5fb36a',
-  teal: '#3fb0a5', blue: '#5a9bea', indigo: '#7b83ee', violet: '#a978e0', pink: '#df74ac'
-}
-export const hex = (c: string | null | undefined) => (c ? SWATCH[c] ?? (/^#[0-9a-f]{6}$/i.test(c) ? c : SWATCH.slate!) : 'transparent')
+export { fill, hex } from '@shared/colors'
 export const DARK: ITheme = {
   background: '#141517', foreground: '#e3e4e8', cursor: '#e3e4e8', cursorAccent: '#141517', selectionBackground: '#3a4152',
   black: '#2a2f34', red: '#e5757a', green: '#7cc48a', yellow: '#dcb866', blue: '#78aee8', magenta: '#b894e0', cyan: '#67bdb8', white: '#c9ced3',

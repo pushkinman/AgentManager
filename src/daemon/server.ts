@@ -316,7 +316,7 @@ export class Daemon {
     let sp = st.spaces.find((s) => s.path === c.spacePath)
     if (!sp) { sp = SpaceSchema.parse({ id: uid(), path: c.spacePath, name: c.spaceName, color: c.spaceColor }); st.spaces.push(sp) }
     let g = c.groupName ? st.groups.find((x) => x.spaceId === sp.id && x.name === c.groupName) : undefined
-    if (c.groupName && !g) { g = { id: uid(), spaceId: sp.id, name: c.groupName, color: c.groupColor ?? 'slate', collapsed: false, pinned: false }; st.groups.push(g) }
+    if (c.groupName && !g) { g = { id: uid(), spaceId: sp.id, name: c.groupName, color: c.groupColor ?? 'gray', collapsed: false, pinned: false }; st.groups.push(g) }
     const open = new Set(Object.values(st.terminals).map((t) => t.sessionId).filter(Boolean)), ids = new Map<string, string>(), metas: TerminalMeta[] = []
     const pane = (n: PaneNode): PaneNode => {
       if (n.type === 'split') return { ...n, a: pane(n.a), b: pane(n.b) }
@@ -466,7 +466,7 @@ export class Daemon {
   private addSpace(path: string, extra: Partial<Space> = {}): Space {
     const p = expandHome(path).replace(/(.)\/+$/, '$1')
     if (!existsSync(p) || !statSync(p).isDirectory()) throw new Error(`Not a folder: ${p}`)
-    const colors = ['blue', 'teal', 'violet', 'orange', 'green', 'pink', 'amber', 'indigo']
+    const colors = ['blue', 'teal', 'purple', 'orange', 'green', 'pink', 'yellow', 'indigo']
     const sp = SpaceSchema.parse({ id: uid(), path: p, color: colors[this.store.state.spaces.length % colors.length], ...extra })
     const parent = sp.parentSpaceId ? this.store.state.spaces.findIndex((s) => s.id === sp.parentSpaceId) : -1
     if (parent >= 0) this.store.state.spaces.splice(parent + 1, 0, sp); else this.store.state.spaces.push(sp)

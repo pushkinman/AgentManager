@@ -1,8 +1,7 @@
 import type { Group, Label, PaneNode, Profile, Runtime, Settings, Snippet, Space, State, Status, Tab } from './model'
 import { rollup } from './status'
-import { PALETTE, Settings as SettingsSchema } from './model'
-import { cleanIcon, DEFAULT_LABELS, SYMBOLS } from './icons'
-import { LABEL_COLORS } from './marks'
+import { Settings as SettingsSchema } from './model'
+import { cleanIcon, DEFAULT_LABELS } from './icons'
 import { keepUnknown } from './keep'
 
 export const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4)
@@ -61,7 +60,7 @@ export type Op =
   | { op: 'space.update'; id: string; patch: Partial<Pick<Space, 'color' | 'path'>> }
   | { op: 'space.move'; id: string; to: number }
   | { op: 'tab.rename'; id: string; name: string }
-  | { op: 'tab.update'; ids: string[]; patch: Partial<Pick<Tab, 'color' | 'colorSource' | 'customLabel' | 'icon' | 'muted' | 'settled' | 'note' | 'focusedPane' | 'zoomedPane'>> }
+  | { op: 'tab.update'; ids: string[]; patch: Partial<Pick<Tab, 'color' | 'icon' | 'muted' | 'settled' | 'note' | 'focusedPane' | 'zoomedPane'>> }
   | { op: 'tab.pin'; ids: string[]; pinned: boolean }
   | { op: 'tab.move'; ids: string[]; before: string | null; groupId?: string | null }
   | { op: 'tab.space'; ids: string[]; spaceId: string }
@@ -90,6 +89,7 @@ export type Op =
   | { op: 'ui'; patch: Record<string, unknown> }
   | { op: 'closed.forget'; ids: string[] }
 
+const GROUP_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink']
 const trimName = (n: string) => n.replace(/\s+/g, ' ').trim().slice(0, 80)
 const upsert = <T extends { id: string }>(list: T[], item: T) => {
   const i = list.findIndex((x) => x.id === item.id)
@@ -159,7 +159,7 @@ export function applyOp(s: State, o: Op): void {
       const n = s.groups.filter((g) => g.spaceId === first.spaceId).length
       const g: Group = {
         id: o.id ?? uid(), spaceId: first.spaceId, name: trimName(o.name ?? '') || `Group ${n + 1}`,
-        color: o.color ?? PALETTE[(n % (PALETTE.length - 1)) + 1]!, collapsed: false, pinned: false
+        color: o.color ?? GROUP_COLORS[n % GROUP_COLORS.length]!, collapsed: false, pinned: false
       }
       s.groups.push(g)
       for (const t of members) { t.groupId = g.id; t.pinned = false; t.spaceId = g.spaceId }
@@ -207,13 +207,13 @@ export function applyOp(s: State, o: Op): void {
       t.focusedPane = leaves(t.root)[0]!.id
       t.zoomedPane = null
       s.tabs.splice(s.tabs.indexOf(t) + 1, 0, {
-        id: o.newTabId ?? uid(), spaceId: t.spaceId, groupId: t.groupId, name: null, color: null, icon: null, colorSource: null, customLabel: '', labelIds: [], pinned: false,
+        id: o.newTabId ?? uid(), spaceId: t.spaceId, groupId: t.groupId, name: null, color: null, icon: null, labelIds: [], pinned: false,
         muted: false, settled: false, note: '', queue: [], root: { type: 'leaf', ...leaf }, focusedPane: leaf.id, zoomedPane: null, createdAt: Date.now()
       })
       break
     }
     case 'terminal.pin': { const m = s.terminals[o.id]; if (m) m.pinned = o.pinned; break }
-    case 'label.save': { const name = trimName(o.label.name); if (name && (s.labels.length < 300 || s.labels.some((l) => l.id === o.label.id))) upsert(s.labels, { ...o.label, name, icon: cleanIcon(o.label.icon), group: trimName(o.label.group ?? '').slice(0, 40) || 'General', colorId: o.label.colorId ?? null, iconStyle: o.label.iconStyle || null, symbol: o.label.symbol && Object.hasOwn(SYMBOLS, o.label.symbol) ? o.label.symbol : null }); break }
+    case 'label.save': { const name = trimName(o.label.name); if (name && (s.labels.length < 300 || s.labels.some((l) => l.id === o.label.id))) upsert(s.labels, { ...o.label, name, icon: cleanIcon(o.label.icon), group: trimName(o.label.group ?? '').slice(0, 40) || 'General' }); break }
     case 'label.move': {
       const l = s.labels.find((x) => x.id === o.id)
       if (!l || o.before === o.id) break
@@ -246,16 +246,7 @@ export function applyOp(s: State, o: Op): void {
 /** Adds the starter labels, leaving any label that already has the same name as it is. */
 export function addDefaultLabels(s: State): void {
   const have = new Set(s.labels.map((l) => l.name.toLowerCase()))
-  DEFAULT_LABELS.forEach(([icon, name, color, group], i) => { if (!have.has(name.toLowerCase())) s.labels.push({ id: `d${i}${uid()}`, name, color, icon, group, colorId: LABEL_COLORS[name] ?? null, iconStyle: name === 'Merged' ? 'symbol' : null, symbol: name === 'Merged' ? 'merge' : null }) })
-}
-/** Gives the starter labels from 0.2 the colors and symbol TabMarks gives them. Labels you changed are left alone. */
-export function alignLabels(s: State): void {
-  for (const l of s.labels) {
-    const d = DEFAULT_LABELS.find(([icon, name, color, group]) => name === l.name && group === l.group && icon === l.icon && color === l.color)
-    if (!d || l.colorId || l.iconStyle) continue
-    l.colorId = LABEL_COLORS[l.name] ?? null
-    if (l.name === 'Merged') { l.iconStyle = 'symbol'; l.symbol = 'merge' }
-  }
+  DEFAULT_LABELS.forEach(([icon, name, color, group], i) => { if (!have.has(name.toLowerCase())) s.labels.push({ id: `d${i}${uid()}`, name, color, icon, group }) })
 }
 export const labelGroups = (s: Pick<State, 'labels'>) => [...new Set(s.labels.map((l) => l.group))]
 

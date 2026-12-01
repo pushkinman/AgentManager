@@ -284,7 +284,7 @@ describe('persistence', () => {
     await until(() => rt(a.terminalId).status === 'done')
     const sid = d.store.state.terminals[a.terminalId]!.sessionId!
     await c.call('op', { ops: [
-      { op: 'tab.rename', id: a.tabId, name: 'Mine' }, { op: 'label.save', label: { id: 'l', name: 'urgent', color: 'red', icon: '🔥', group: 'General', colorId: null, iconStyle: null, symbol: null } },
+      { op: 'tab.rename', id: a.tabId, name: 'Mine' }, { op: 'label.save', label: { id: 'l', name: 'urgent', color: 'red', icon: '🔥', group: 'General' } },
       { op: 'tab.label', ids: [a.tabId], labelId: 'l', on: true }, { op: 'tab.update', ids: [b.tabId], patch: { color: '#123456' } },
       { op: 'group.create', id: 'g', tabIds: [a.tabId, b.tabId], name: 'Grp' }
     ] })
