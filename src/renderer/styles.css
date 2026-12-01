@@ -172,3 +172,5 @@ main { flex:1; min-width:0; display:flex; flex-direction:column; margin:8px 8px 
 /* spacing exactly as in TabMarks */
 .tm input.quick { margin:0 !important; display:block } .mchip .emo .emoji,.qr .emoji { margin-right:0 } .mchip .emo { margin-right:5px } .qr .emoji { margin-right:5px } .editor+section { margin-top:14px }
 .mk { display:inline-block; min-width:1.35em; margin-right:4px } .emo { min-width:1.3em }
+/* the label keeps its text; notes and reasons give way */
+.tab .l2 .item-label { flex:0 0 auto; max-width:62% } .tab .l2 .item-note,.tab .l2 .why { flex:0 1 auto }

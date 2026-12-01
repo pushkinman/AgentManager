@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// A scripted stand-in for the landing page recordings. All content is made up.
+const { spawnSync } = require('child_process'), fs = require('fs')
+const a = process.argv.slice(2), settings = JSON.parse(fs.readFileSync(a[a.indexOf('--settings') + 1], 'utf8'))
+const sid = '00000000-0000-4000-8000-' + String(process.pid).padStart(12, '0')
+const osc = (s) => process.stdout.write(`\x1b]7501;${s}:app=claude-code\x1b\\`), run = (cmd, p) => spawnSync('/bin/sh', ['-c', cmd], { input: JSON.stringify(p), timeout: 5000 })
+const hook = (e, p = {}) => { for (const m of settings.hooks[e] || []) for (const h of m.hooks) run(h.command, { hook_event_name: e, session_id: sid, cwd: process.cwd(), ...p }) }
+const out = (s) => process.stdout.write(s.replace(/\n/g, '\r\n')), sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const D = '\x1b[2m', R = '\x1b[0m', B = '\x1b[1m', G = '\x1b[32m', Y = '\x1b[33m', C = '\x1b[36m', RD = '\x1b[31m'
+const step = (t, x = '') => `\n${C}•${R} ${B}${t}${R} ${D}${x}${R}\n`
+const PLAYS = {
+  login: [[step('Read', 'src/auth/session.ts')], [step('Edit', 'src/auth/session.ts')], [`${RD}  - const ttl = 60${R}\n${G}  + const ttl = 60 * 60\n  + const sliding = true${R}\n`], ['\nThe session now renews while it is in use. I would like to run the\ntests before going further.\n'], ['ASK npm test']],
+  schema: [[step('Read', 'db/schema.sql')], [step('Write', 'db/migrations/014_orders.sql')], [`${G}  + create table orders (id uuid primary key, total int not null);\n  + create index orders_created on orders (created_at);${R}\n`], ['DONE Added the orders table, an index and a rollback.']],
+  landing: [[step('Read', 'app/page.tsx')], [step('Edit', 'app/page.tsx')], [`${RD}  - <h1>Welcome</h1>${R}\n${G}  + <h1>Orders that ship themselves</h1>${R}\n`], [step('Edit', 'app/hero.css')], ['WORK']],
+  flaky: [[step('Search', '"checkout" in tests/  12 matches')], [step('Run', 'npm test -- checkout --repeat 20')], [`${D}  run  1  pass\n  run  2  pass\n  run  3  ${R}${RD}fail${R}${D}  timeout waiting for totals\n  run  4  pass${R}\n`], [step('Read', 'src/checkout/totals.ts')], ['\nThe totals request is not awaited, so a slow reply loses the race.\n'], [step('Edit', 'src/checkout/totals.ts')], [`${RD}  - refreshTotals(cart)${R}\n${G}  + await refreshTotals(cart)${R}\n`], [step('Run', 'npm test -- checkout --repeat 20')], ['WORK']],
+  docs: [[step('Read', 'docs/quickstart.md')], [step('Edit', 'docs/quickstart.md')], ['DONE Quickstart is now five steps, all checked against the code.']]
+}
+let cur = '', buf = ''
+process.stdin.setRawMode(true)
+out(`\x1b[?2004h\x1b]0;Demo agent\x07\x1b]7501;?\x1b\\${B}Demo agent${R} ${D}scripted for screenshots, not a real session${R}\n\n${D}>${R} `)
+hook('SessionStart', { source: 'startup' }); setTimeout(() => osc('state=idle'), 200)
+const meter = (pct, cost) => run(settings.statusLine.command, { model: { display_name: 'Demo' }, cost: { total_cost_usd: cost }, context_window: { used_percentage: pct }, rate_limits: { five_hour: { used_percentage: 34, resets_at: 2000000000 }, seven_day: { used_percentage: 12, resets_at: 2000000000 } } })
+async function play(t) {
+  const key = Object.keys(PLAYS).find((k) => t.toLowerCase().includes(k)) ?? 'docs'
+  hook('UserPromptSubmit', { prompt: t }); osc('state=working'); out(`\x1b]0;${t.slice(0, 30)}\x07\n`)
+  const fast = t.includes('!') ? 60 : 480
+  for (const [x] of PLAYS[key]) {
+    await sleep(fast)
+    if (x.startsWith('ASK ')) { osc('state=blocked:kind=permission'); hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: x.slice(4) } }); out(`\n${Y}Allow this command?${R}\n  ${B}${x.slice(4)}${R}\n\n  1. Yes    2. No\n`); return meter(41, 0.62) }
+    if (x.startsWith('DONE ')) { out(`\n${x.slice(5)}\n\n${D}>${R} `); hook('Stop', { last_assistant_message: x.slice(5) }); osc('state=idle'); return meter(28, 0.31) }
+    if (x === 'WORK') { out(`\n${D}Working…${R}\n`); return meter(57, 0.94) }
+    out(x)
+  }
+}
+process.stdin.on('data', (d) => {
+  buf = d.toString().replace(/\x1b\]7501;\?[^\x1b]*\x1b\\/g, '').replace(/\x1b\[\?[\d;]*c/g, '').replace(/\x1b\[20[01]~/g, '').replace(/\x1b\[[IO]/g, '')
+  if (buf.includes('\x03')) { hook('SessionEnd', { reason: 'prompt_input_exit' }); osc('state=clear'); process.exit(0) }
+  for (const ch of buf) { if (ch === '\r') { const t = cur; cur = ''; if (t) void play(t) } else if (ch >= ' ') { cur += ch; process.stdout.write(ch) } }
+})
