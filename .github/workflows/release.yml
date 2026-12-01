@@ -1,0 +1,56 @@
+name: Release
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - name: Tag matches package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm dist
+      - name: Zip the app
+        run: |
+          codesign --verify --deep --strict dist/mac-arm64/AgentManager.app
+          mkdir release
+          ditto -c -k --keepParent dist/mac-arm64/AgentManager.app "release/AgentManager-${GITHUB_REF_NAME#v}-arm64.zip"
+          cp dist/*.dmg release/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: release, if-no-files-found: error, retention-days: 3 }
+  # Holds the signing key, so it runs no third-party packages: only this repository's script on Node.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: release }
+      - name: Release notes
+        run: |
+          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          git log --no-merges --pretty='- %s' ${prev:+"$prev..$GITHUB_REF_NAME"} | grep -v '^- Release v' | head -40 > notes.md || true
+          [ -s notes.md ] || echo "- First release" > notes.md
+      - name: Sign
+        env: { UPDATE_SIGNING_KEY: '${{ secrets.UPDATE_SIGNING_KEY }}' }
+        run: node scripts/manifest.mjs release "${GITHUB_REF_NAME#v}" notes.md
+      # Uploaded as a draft first, so apps never see a half-finished release.
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes-file notes.md
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

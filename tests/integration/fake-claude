@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+// Stands in for Claude Code: same OSC 7501 handshake and reports, same hook delivery.
+const { spawnSync } = require('child_process')
+const fs = require('fs')
+const a = process.argv.slice(2)
+const settings = JSON.parse(fs.readFileSync(a[a.indexOf('--settings') + 1], 'utf8'))
+const sid = a.includes('--resume') && !a.includes('--fork-session') ? a[a.indexOf('--resume') + 1] : '00000000-0000-4000-8000-' + String(process.pid).padStart(12, '0')
+const osc = (s) => process.stdout.write(`\x1b]7501;${s}:app=claude-code\x1b\\`)
+const run = (cmd, p) => spawnSync('/bin/sh', ['-c', cmd], { input: JSON.stringify(p), timeout: 5000 })
+const hook = (e, p = {}) => { for (const m of settings.hooks[e] || []) for (const h of m.hooks) run(h.command, { hook_event_name: e, session_id: sid, cwd: process.cwd(), ...p }) }
+let replies = 0, buf = '', osc7501 = false, cur = '', busy = false
+process.stdin.setRawMode(true)
+process.stdout.write('\x1b[?2004h\x1b]0;✳ Claude Code\x07\x1b]7501;?\x1b\\\x1b[c')
+hook('SessionStart', { source: a.includes('--resume') ? 'resume' : 'startup' })
+process.stdout.write(`FAKE-CLAUDE args=${JSON.stringify(a.filter((x) => !x.includes('claude-settings')))}\r\n`)
+const meter = () => run(settings.statusLine.command, { model: { display_name: 'Fake 1' }, cost: { total_cost_usd: 1.25 }, context_window: { used_percentage: 42 }, rate_limits: { five_hour: { used_percentage: 17, resets_at: 2000000000 }, seven_day: { used_percentage: 8, resets_at: 2000000000 } } })
+function prompt(t) {
+  busy = true
+  hook('UserPromptSubmit', { prompt: t }); osc('state=working'); process.stdout.write(`\x1b]0;✳ ${t.slice(0, 20)}\x07PROMPT<${t}>\r\n`)
+  if (t.startsWith('ask')) return setTimeout(() => { osc('state=blocked:kind=permission'); hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'npm test' } }); process.stdout.write('Allow? (y/n)\r\n') }, 200)
+  if (t.startsWith('long')) return
+  if (t.startsWith('fail')) return setTimeout(() => { osc('state=error'); hook('StopFailure', { error: 'server_error' }) }, 200)
+  setTimeout(() => { hook('Stop', { last_assistant_message: `Finished: ${t}` }); osc('state=idle'); meter() }, Number(/wait(\d+)/.exec(t)?.[1] ?? 200))
+}
+setTimeout(() => { if (!busy) osc('state=idle'); process.stdout.write(`REPLIES7501=${replies}\r\n`); meter(); const i = a.indexOf('--'); if (i >= 0) prompt(a[i + 1]) }, 300)
+process.stdin.on('data', (d) => {
+  let s = d.toString()
+  replies += (s.match(/\x1b\]7501;\?/g) || []).length
+  s = s.replace(/\x1b\]7501;\?[^\x1b]*\x1b\\/g, '').replace(/\x1b\[\?[\d;]*c/g, '').replace(/\x1b\[20[01]~/g, '').replace(/\x1b\[[IO]/g, '')
+  if (s === '\x1b') { osc('state=idle'); process.stdout.write('INTERRUPTED\r\n'); return }
+  if (s.includes('\x03')) { hook('SessionEnd', { reason: 'prompt_input_exit' }); osc('state=clear'); process.exit(0) }
+  for (const ch of s) { if (ch === '\r') { const t = cur; cur = ''; if (t) prompt(t) } else cur += ch }
+})

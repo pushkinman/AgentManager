@@ -1,0 +1,89 @@
+{
+  "name": "agent-manager",
+  "productName": "AgentManager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop terminal manager for Claude Code agents",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test -c tests/e2e",
+    "package": "electron-vite build && electron-builder --mac dir",
+    "dist": "electron-vite build && electron-builder --mac dmg",
+    "postinstall": "node scripts/postinstall.mjs && node node_modules/electron/install.js",
+    "release": "node scripts/release.mjs"
+  },
+  "dependencies": {
+    "@xterm/addon-serialize": "^0.14.0",
+    "@xterm/addon-unicode11": "^0.9.0",
+    "@xterm/headless": "^6.0.0",
+    "node-pty": "^1.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "5",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/addon-webgl": "^0.19.0",
+    "@xterm/xterm": "^6.0.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "5",
+    "vite": "7",
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.0"
+  },
+  "author": "AgentManager",
+  "build": {
+    "appId": "app.agentmanager.desktop",
+    "productName": "AgentManager",
+    "electronVersion": "45.5.0",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**",
+      "package.json",
+      "!node_modules/node-pty/{deps,src,third_party,scripts}/**",
+      "!node_modules/node-pty/prebuilds/win32*/**",
+      "!node_modules/node-pty/prebuilds/darwin-x64/**"
+    ],
+    "asarUnpack": [
+      "node_modules/node-pty/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "resources"
+      }
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "resources/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "category": "public.app-category.developer-tools"
+    }
+  },
+  "packageManager": "pnpm@9.15.0"
+}

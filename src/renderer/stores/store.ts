@@ -1,0 +1,199 @@
+import { create } from 'zustand'
+import { emptyState, type GitInfo, type Runtime, type State, type Status, type Tab } from '@shared/model'
+import { leaves, rollupOf, spaceName, tabName, type Op } from '@shared/tabOps'
+import { urgency } from '@shared/status'
+import type { UpdateInfo } from '@shared/update'
+import { call } from '../api'
+
+export interface Toast { id: number; title: string; subtitle?: string; body?: string; kind: string; tabId?: string; terminalId?: string }
+export interface MenuItem { label?: string; key?: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean; swatches?: boolean; current?: string | null; onColor?: (c: string | null) => void; sub?: MenuItem[]; run?: () => void }
+export type Overlay =
+  | { kind: 'palette' } | { kind: 'inbox' } | { kind: 'settings'; section?: string } | { kind: 'labels'; tabIds?: string[] }
+  | { kind: 'resume' } | { kind: 'queue'; tabId: string } | { kind: 'broadcast'; tabIds: string[] } | { kind: 'note'; tabId: string }
+  | { kind: 'worktree'; spaceId: string } | { kind: 'snippets' } | { kind: 'peek'; terminalId: string }
+  | { kind: 'confirm'; title: string; body: string; action: string; run: () => void }
+  | { kind: 'color'; title: string; value: string | null; onPick: (c: string | null) => void }
+
+interface UI {
+  ready: boolean; up: boolean; state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo>
+  spaceId: string | null; tabBySpace: Record<string, string>; selected: string[]; editing: string | null
+  overlay: Overlay | null; menu: { x: number; y: number; items: MenuItem[] } | null; toasts: Toast[]
+  sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; folded: string[]; compose: boolean; card: { tabId: string; x: number; y: number } | null; update: UpdateInfo | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
+}
+const KEY = 'am.ui'
+const load = (): Partial<UI> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') } catch { return {} } }
+export const useUI = create<UI>(() => ({
+  ready: false, up: false, state: emptyState(), runtime: {}, git: {}, spaceId: null, tabBySpace: {}, selected: [], editing: null,
+  overlay: null, menu: null, toasts: [], sidebar: true, sidebarWidth: 276, changes: false, find: null, labelFilter: [],
+  view: 'space', tabPos: 'side', density: 'cozy', glass: false, folded: [], compose: false, card: null, update: null,
+  focused: true, dark: matchMedia('(prefers-color-scheme: dark)').matches, flash: null, ...load()
+}))
+export const ui = useUI.getState
+export const set = useUI.setState
+useUI.subscribe((s) => localStorage.setItem(KEY, JSON.stringify({ spaceId: s.spaceId, tabBySpace: s.tabBySpace, sidebar: s.sidebar, sidebarWidth: s.sidebarWidth, changes: s.changes, view: s.view, tabPos: s.tabPos, density: s.density, glass: s.glass, folded: s.folded })))
+
+/* ---------- selectors ---------- */
+export const title = (rt: Record<string, Runtime>) => (id: string) => rt[id]?.title ?? ''
+export const nameOf = (t: Tab, s: Pick<UI, 'state' | 'runtime'> = ui()) => tabName(t, s.state, title(s.runtime))
+export const statusOf = (t: Tab, rt: Record<string, Runtime> = ui().runtime): Status => rollupOf(t, rt)
+export function activeTab(s: UI = ui()): Tab | null {
+  if (!s.spaceId) return null
+  const mine = s.state.tabs.filter((t) => t.spaceId === s.spaceId && !t.settled)
+  return mine.find((t) => t.id === s.tabBySpace[s.spaceId!]) ?? mine[0] ?? null
+}
+export const activeLeaf = (t: Tab | null = activeTab()) => t ? leaves(t.root).find((l) => l.id === (t.zoomedPane ?? t.focusedPane)) ?? leaves(t.root)[0]! : null
+export const tabOfTerminal = (id: string, st: State = ui().state) => st.tabs.find((t) => leaves(t.root).some((l) => l.terminalId === id)) ?? null
+export const spaceOf = (t: Tab) => ui().state.spaces.find((s) => s.id === t.spaceId)
+export const spaceLabel = (t: Tab) => { const s = spaceOf(t); return s ? spaceName(s) : '' }
+export function visibleTabs(s: UI): Tab[] {
+  return s.state.tabs.filter((t) => t.spaceId === s.spaceId && !t.settled && (!s.labelFilter.length || s.labelFilter.some((l) => t.labelIds.includes(l))))
+}
+export interface AgentRow { id: string; tab: Tab; rt: Runtime; pinned: boolean }
+export function agents(s: UI): AgentRow[] {
+  const out: AgentRow[] = []
+  for (const tab of s.state.tabs) for (const l of leaves(tab.root)) {
+    const rt = s.runtime[l.terminalId], m = s.state.terminals[l.terminalId]
+    if (rt && m && (rt.app || m.kind === 'claude')) out.push({ id: l.terminalId, tab, rt, pinned: m.pinned })
+  }
+  return out
+}
+export const byUrgency = (a: AgentRow, b: AgentRow) => Number(b.pinned) - Number(a.pinned) || urgency(a.rt.status) - urgency(b.rt.status) || a.rt.since - b.rt.since
+export const needsAttention = (s: UI) => agents(s).filter((a) => ['blocked', 'error', 'done'].includes(a.rt.status)).sort((a, b) => urgency(a.rt.status) - urgency(b.rt.status) || a.rt.since - b.rt.since)
+
+/* ---------- actions ---------- */
+let n = 0
+export function toast(t: Omit<Toast, 'id'>, ms = 7000) {
+  const id = ++n
+  set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, id }] }))
+  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })), ms)
+}
+export const fail = (e: unknown) => toast({ title: e instanceof Error ? e.message : String(e), kind: 'error' })
+export const guard = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch((e) => { fail(e); return undefined })
+export const op = (...ops: Op[]) => guard(call('op', { ops }))
+
+/** A create reply can arrive before the state that contains the new tab; go there once it does. */
+let pendingTab: string | null = null
+export function goTab(id: string) {
+  const t = ui().state.tabs.find((x) => x.id === id)
+  pendingTab = t ? null : id
+  if (!t) return
+  set((s) => ({ spaceId: t.spaceId, tabBySpace: { ...s.tabBySpace, [t.spaceId]: id }, selected: [], compose: false, folded: s.folded.filter((x) => x !== t.spaceId), labelFilter: s.labelFilter.length && !t.labelIds.some((l) => s.labelFilter.includes(l)) ? [] : s.labelFilter }))
+  if (t.settled) void op({ op: 'tab.update', ids: [id], patch: { settled: false } })
+  const g = ui().state.groups.find((x) => x.id === t.groupId)
+  if (g?.collapsed) void op({ op: 'group.update', id: g.id, patch: { collapsed: false } })
+}
+export function goTerminal(id: string) {
+  const t = tabOfTerminal(id)
+  if (!t) return
+  const leaf = leaves(t.root).find((l) => l.terminalId === id)!
+  if (t.focusedPane !== leaf.id || (t.zoomedPane && t.zoomedPane !== leaf.id)) void op({ op: 'tab.update', ids: [t.id], patch: { focusedPane: leaf.id, zoomedPane: null } })
+  goTab(t.id)
+  set({ overlay: null })
+}
+export const focusPane = (t: Tab, pane: string) => { if (t.focusedPane !== pane) void op({ op: 'tab.update', ids: [t.id], patch: { focusedPane: pane, ...(t.zoomedPane ? { zoomedPane: pane } : {}) } }) }
+
+/** The tab an action applies to: the multi-selection when it includes the clicked tab. */
+export const targets = (id: string) => { const sel = ui().selected; return sel.includes(id) ? sel : [id] }
+
+export async function newTab(kind: 'shell' | 'claude', extra: Record<string, unknown> = {}) {
+  const s = ui()
+  if (!s.spaceId) return openSpace()
+  const leaf = activeLeaf(), cwd = leaf ? s.state.terminals[leaf.terminalId]?.cwd : undefined
+  const r = await guard(call('tab.create', { spaceId: s.spaceId, kind, cwd, groupId: activeTab()?.groupId ?? null, ...extra }))
+  if (r) goTab(r.tabId)
+}
+export async function openSpace(known?: string) {
+  const path = known ?? await window.am.pickFolder()
+  if (!path) return
+  const have = ui().state.spaces.find((s) => s.path === path)
+  if (have) { set((s) => ({ spaceId: have.id, compose: false, folded: s.folded.filter((x) => x !== have.id) })); return }
+  const r = await guard(call('space.create', { path, empty: true }))
+  if (r) set({ spaceId: r.spaceId, compose: true })
+}
+export function closeTabs(ids: string[]) {
+  const s = ui(), busy = s.state.tabs.filter((t) => ids.includes(t.id) && ['working', 'blocked'].includes(statusOf(t)))
+  const go = () => { void guard(call('tab.close', { ids })); set({ selected: [] }) }
+  if (!busy.length && ids.length === 1) return go()
+  set({ overlay: { kind: 'confirm', title: ids.length > 1 ? `Close ${ids.length} tabs?` : `Close "${nameOf(busy[0]!)}"?`, body: busy.length ? `${busy.length === 1 ? 'An agent is' : `${busy.length} agents are`} still running and will be stopped.` : 'Programs running in these tabs will be stopped.', action: 'Close', run: go } })
+}
+export function closePane() {
+  const t = activeTab(), l = activeLeaf(t)
+  if (!t || !l) return
+  if (leaves(t.root).length === 1) return closeTabs([t.id])
+  const go = () => void guard(call('pane.close', { tabId: t.id, pane: l.id }))
+  if (['working', 'blocked'].includes(ui().runtime[l.terminalId]?.status ?? '')) set({ overlay: { kind: 'confirm', title: 'Close this pane?', body: 'Its agent is still running and will be stopped.', action: 'Close', run: go } })
+  else go()
+}
+export function nextAttention() {
+  const list = needsAttention(ui()), cur = activeLeaf()?.terminalId
+  const i = list.findIndex((a) => a.id === cur), next = list[(i + 1) % Math.max(1, list.length)]
+  if (next && next.id !== cur) goTerminal(next.id)
+  else toast({ title: 'Nothing else needs you', kind: 'info' }, 1800)
+}
+export function stepTab(d: number) {
+  const list = visibleTabs(ui()).filter((t) => !ui().state.groups.find((g) => g.id === t.groupId)?.collapsed), cur = activeTab()
+  if (!list.length) return
+  goTab(list[(list.findIndex((t) => t.id === cur?.id) + d + list.length) % list.length]!.id)
+}
+export function movePaneFocus(dir: 'left' | 'right' | 'up' | 'down') {
+  const t = activeTab(), l = activeLeaf(t)
+  if (!t || !l) return
+  const rects = [...document.querySelectorAll<HTMLElement>('[data-pane]')].map((e) => ({ id: e.dataset.pane!, r: e.getBoundingClientRect() }))
+  const me = rects.find((x) => x.id === l.id)?.r
+  if (!me) return
+  const cx = me.x + me.width / 2, cy = me.y + me.height / 2
+  const best = rects.filter((x) => x.id !== l.id).map((x) => ({ id: x.id, dx: x.r.x + x.r.width / 2 - cx, dy: x.r.y + x.r.height / 2 - cy }))
+    .filter((x) => (dir === 'left' ? x.dx < -5 : dir === 'right' ? x.dx > 5 : dir === 'up' ? x.dy < -5 : x.dy > 5))
+    .sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))[0]
+  if (best) focusPane(t, best.id)
+}
+
+/* ---------- wiring ---------- */
+export const termBus = new EventTarget()
+function applyBoot(d: any) {
+  set((s) => {
+    const st: State = d.state, ok = st.spaces.some((x) => x.id === s.spaceId)
+    return { ready: true, up: true, state: st, runtime: d.runtime, git: d.git, spaceId: ok ? s.spaceId : st.spaces[0]?.id ?? null }
+  })
+  termBus.dispatchEvent(new Event('reconnect'))
+}
+export function start(run: (id: string) => void) {
+  window.am.onEvent((ev, d) => {
+    switch (ev) {
+      case 'connection': if (d.up) applyBoot(d); else set({ up: false }); break
+      case 'state': set((s) => ({ state: d, spaceId: d.spaces.some((x: any) => x.id === s.spaceId) ? s.spaceId : d.spaces[0]?.id ?? null, selected: s.selected.filter((i) => d.tabs.some((t: Tab) => t.id === i)), labelFilter: s.labelFilter.filter((i) => d.labels.some((l: any) => l.id === i)) })); if (pendingTab) goTab(pendingTab); break
+      case 'runtime': set((s) => ({ runtime: { ...s.runtime, [d.id]: d } })); break
+      case 'gone': set((s) => { const r = { ...s.runtime }; delete r[d.id]; return { runtime: r } }); break
+      case 'git': set((s) => ({ git: { ...s.git, [d.spaceId]: d.info } })); break
+      case 'snap': case 'out': termBus.dispatchEvent(new CustomEvent(d.id, { detail: { ev, ...d } })); break
+      case 'toast': toast({ title: d.title, subtitle: d.subtitle, body: d.body, kind: d.trigger, tabId: d.tabId, terminalId: d.terminalId }, d.trigger === 'blocked' ? 15000 : 7000); break
+      case 'message': toast({ title: d.text, kind: 'info', terminalId: d.id ?? undefined }); break
+      case 'goto': if (d.terminalId) goTerminal(d.terminalId); else goTab(d.tabId); break
+      case 'command': run(d.id); break
+      case 'update': set({ update: d }); break
+      case 'window': set({ focused: d.focused }); break
+      case 'dark': set({ dark: d }); break
+    }
+  })
+  void window.am.boot().then((d) => { if (d.up) applyBoot(d); if (d.accent) document.documentElement.style.setProperty('--accent', d.accent) })
+  void window.am.update().then((u) => set({ update: u }))
+  // Tell the daemon which terminal is on screen, so "done" clears and alerts stay quiet.
+  let last: string | null | undefined
+  const report = () => {
+    const o = ui().overlay
+    const id = o?.kind === 'peek' ? o.terminalId : o || ui().compose ? null : activeLeaf()?.terminalId ?? null
+    if (id !== last) { last = id; void window.am.viewing(id) }
+  }
+  useUI.subscribe(report)
+}
+
+/* ---------- view helpers ---------- */
+export const compose = (spaceId?: string) => set((s) => ({ compose: true, overlay: null, card: null, spaceId: spaceId ?? s.spaceId }))
+export const goSpace = (id: string) => set((s) => ({ spaceId: id, selected: [], compose: false, folded: s.folded.filter((x) => x !== id) }))
+export const foldSpace = (id: string) => set((s) => ({ folded: s.folded.includes(id) ? s.folded.filter((x) => x !== id) : [...s.folded, id] }))
+export const openCard = (tabId: string, at: DOMRect | { right: number; top: number }) => set({ card: { tabId, x: at.right + 8, y: at.top }, menu: null })
+/** The pane that best explains a tab's status. */
+export function leadPane(t: Tab, rt: Record<string, Runtime>): Runtime | null {
+  return leaves(t.root).map((l) => rt[l.terminalId]).filter((r): r is Runtime => !!r).sort((a, b) => urgency(a.status) - urgency(b.status))[0] ?? null
+}
+export const reasonOf = (r: Runtime | null) => !r ? null : r.status === 'blocked' || r.status === 'error' ? r.message ?? (r.status === 'blocked' ? 'Waiting for your answer' : 'The last turn failed') : r.status === 'done' ? r.lastMessage : null
