@@ -1,7 +1,7 @@
 {
   "name": "agent-manager",
   "productName": "AgentManager",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Desktop terminal manager for Claude Code agents",
   "author": {
