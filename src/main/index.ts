@@ -11,6 +11,7 @@ import type { EventName, Method } from '../shared/protocol'
 import { urgency } from '../shared/status'
 import { leaves, spaceName, tabName } from '../shared/tabOps'
 import { cleanEnv } from '../shared/env'
+import { AUTHOR, COPYRIGHT, REPO_URL } from '../shared/about'
 import { Updater } from './updater'
 import type { UpdateInfo } from '../shared/update'
 
@@ -18,6 +19,7 @@ import type { UpdateInfo } from '../shared/update'
 const TEST = !!process.env.AM_HOME && !process.env.AM_PREVIEW
 if (process.env.AM_HOME) app.setPath('userData', join(process.env.AM_HOME, 'app'))
 app.setName('AgentManager')
+app.setAboutPanelOptions({ applicationName: 'AgentManager', applicationVersion: app.getVersion(), copyright: `${COPYRIGHT}. MIT License.`, credits: `Created by ${AUTHOR}\n${REPO_URL}`, authors: [AUTHOR], website: REPO_URL })
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 const resources = app.isPackaged ? join(process.resourcesPath, 'resources') : resolve(app.getAppPath(), 'resources')
@@ -154,15 +156,20 @@ function refreshChrome() {
   if (chromeTimer) return
   chromeTimer = setTimeout(() => {
     chromeTimer = null
-    const w = waiting()
-    app.dock?.setBadge(w.length ? String(w.length) : '')
+    const w = waiting(), seen = new Set(w.map((r) => tabOf(r.id)?.id))
+    // Tabs you marked unread count too, once each.
+    const unread = state.tabs.filter((t) => t.unread && !seen.has(t.id)), n = w.length + unread.length
+    app.dock?.setBadge(n ? String(n) : '')
     if (tray) {
-      tray.setTitle(w.length ? ` ${w.length}` : '')
+      tray.setTitle(n ? ` ${n}` : '')
       tray.setContextMenu(Menu.buildFromTemplate([
-        ...(w.length ? w.slice(0, 12).map((r): MenuItemConstructorOptions => ({
+        ...(n ? [...w.slice(0, 12).map((r): MenuItemConstructorOptions => ({
           label: `${{ blocked: '▲', error: '✕', done: '✓' }[r.status as string] ?? ''} ${nameOf(tabOf(r.id)!)}`.replace(/&/g, '&&'),
           click: () => { showWindow(); send('goto', { terminalId: r.id }) }
-        })) : [{ label: 'Nothing needs you', enabled: false }]),
+        })), ...unread.slice(0, Math.max(0, 12 - w.length)).map((t): MenuItemConstructorOptions => ({
+          label: `● ${nameOf(t)}`.replace(/&/g, '&&'),
+          click: () => { showWindow(); send('goto', { tabId: t.id }) }
+        }))] : [{ label: 'Nothing needs you', enabled: false }]),
         { type: 'separator' }, { label: 'Open AgentManager', click: showWindow }, { label: 'Quit (agents keep running)', click: () => app.quit() }
       ]))
     }
@@ -271,7 +278,7 @@ function buildMenu() {
   const cmd = (label: string, id: string): MenuItemConstructorOptions => ({ label, click: () => { showWindow(); send('command', { id }) } })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'AgentManager', submenu: [{ role: 'about' }, { type: 'separator' }, cmd('Settings…', 'settings'), { label: 'Check for Updates…', click: () => { showWindow(); send('command', { id: 'updates' }) } }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { label: 'Quit (agents keep running)', accelerator: 'Cmd+Q', click: () => app.quit() }] },
-    { label: 'File', submenu: [cmd('New tab', 'tab.new'), cmd('New tab running Claude', 'tab.claude'), cmd('Reopen closed tab', 'tab.reopen'), cmd('Start Claude with a prompt…', 'compose'), cmd('Open folder as space…', 'space.new'), { type: 'separator' }, cmd('Close pane', 'pane.close')] },
+    { label: 'File', submenu: [cmd('New tab', 'tab.new'), cmd('New tab running Claude', 'tab.claude'), cmd('Reopen closed tab', 'tab.reopen'), cmd('Archive…', 'archive'), cmd('Start Claude with a prompt…', 'compose'), cmd('Open folder as space…', 'space.new'), { type: 'separator' }, cmd('Close pane', 'pane.close')] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }, { label: 'Hide window', accelerator: 'Cmd+Shift+W', click: () => win?.hide() }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] }
   ]))

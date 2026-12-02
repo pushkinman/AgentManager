@@ -5,8 +5,9 @@ import { splitIcon } from '@shared/icons'
 import { labelGroups, leaves, spaceName, uid } from '@shared/tabOps'
 import { call } from '../api'
 import { COMMANDS, keyOf, pretty } from '../stores/commands'
-import { activeLeaf, activeTab, fail, goSpace, goTab, goTerminal, guard, nameOf, needsAttention, op, reasonOf, set, spaceLabel, statusOf, toast, ui, useUI, type Overlay } from '../stores/store'
+import { activeLeaf, activeTab, fail, goSpace, goTab, goTerminal, guard, nameOf, needsAttention, op, reasonOf, set, spaceLabel, statusOf, toast, ui, unreadTabs, useUI, type Overlay } from '../stores/store'
 import { dur, Modal, StatusIcon, statusWord, Swatches, Toggle } from './bits'
+import { Archive } from './Archive'
 import { Icon, Kbd } from './icons'
 import { IconPicker, LabelChooser, LabelPill, labelTitle, Mark } from './marks'
 import { SettingsPanel } from './Settings'
@@ -42,14 +43,17 @@ function Palette() {
   )
 }
 function Inbox() {
-  const s = useUI(), list = needsAttention(s)
+  const s = useUI(), list = needsAttention(s), unread = unreadTabs(s)
   const part = (h: string, f: (st: string) => boolean) => { const l = list.filter((a) => f(a.rt.status)); return l.length > 0 && <div key={h}><h5>{h}</h5>{l.map((a) => <button key={a.id} data-autofocus={a === list[0] ? '' : undefined} onClick={() => goTerminal(a.id)}>
     <StatusIcon s={a.rt.status} size={16} /><span className="col"><span className="name"><Mark icon={a.tab.icon} color={a.tab.color} size={14} />{nameOf(a.tab, s)}</span><span className="sub wrap">{reasonOf(a.rt) ?? statusWord(a.rt.status)}</span></span><span className="sub">{spaceLabel(a.tab)}<br />{dur(Date.now() - a.rt.since)} ago</span>
   </button>)}</div> }
   return (
     <Modal title="Inbox">
-      {list.length ? <div className="list tall inbox">{part('Needs you', (x) => x !== 'done')}{part('Finished', (x) => x === 'done')}</div>
-        : <div className="clear"><Icon n="check" size={28} /><b>All caught up</b><span>Agents that finish or need you show up here.</span></div>}
+      {list.length || unread.length ? <div className="list tall inbox">{part('Needs you', (x) => x !== 'done')}{part('Finished', (x) => x === 'done')}
+        {unread.length > 0 && <div><h5>Marked unread</h5>{unread.map((t, i) => <button key={t.id} data-autofocus={!list.length && i === 0 ? '' : undefined} onClick={() => { goTab(t.id); set({ overlay: null }) }}>
+          <span className="ust"><i className="udot" /></span><span className="col"><span className="name"><Mark icon={t.icon} color={t.color} size={14} />{nameOf(t, s)}</span>{t.note.trim() && <span className="sub wrap">{t.note.trim().split('\n')[0]}</span>}</span><span className="sub">{spaceLabel(t)}</span>
+        </button>)}</div>}</div>
+        : <div className="clear"><Icon n="check" size={28} /><b>All caught up</b><span>Agents that finish or need you show up here, and tabs you mark unread.</span></div>}
     </Modal>
   )
 }
@@ -154,6 +158,7 @@ export function Overlays() {
   switch (o?.kind) {
     case 'palette': return <Palette />
     case 'inbox': return <Inbox />
+    case 'archive': return <Archive />
     case 'confirm': return <Confirm o={o} />
     case 'labels': return <LabelPicker tabIds={o.tabIds} />
     case 'choose': return <Choose o={o} />

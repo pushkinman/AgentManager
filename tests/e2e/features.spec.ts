@@ -12,8 +12,10 @@ test.afterEach(async () => { const e = r.errors; await r.dispose(); expect(e).to
 const chip = (id: string) => r.page.locator(`[data-tab="${id}"]`)
 const tabs = async () => (await r.state()).state.tabs
 const order = async () => (await tabs()).map((t) => t.name).join('')
+/** Right-click opens the tab's menu; double-click opens its edit card. */
+const more = async (id: string) => { await chip(id).click({ button: 'right' }) }
 const menu = async (id: string, ...path: string[]) => {
-  await chip(id).click({ button: 'right' })
+  await more(id)
   for (const p of path) await r.page.locator('.menu').getByText(p, { exact: true }).first().hover()
   await r.page.locator('.menu').getByText(path[path.length - 1]!, { exact: true }).first().click()
 }
@@ -21,19 +23,19 @@ const menu = async (id: string, ...path: string[]) => {
 test('rename starts with the existing name, extends it, cancels and reverts', async () => {
   const a = await r.tab(sp, 'Payments')
   const box = r.page.getByRole('textbox', { name: 'Tab name' })
-  await chip(a.tabId).dblclick()
+  await menu(a.tabId, 'Rename')
   await expect(box).toHaveValue('Payments')
   expect(await box.evaluate((e: HTMLInputElement) => [e.selectionStart, e.selectionEnd])).toEqual([8, 8])
   await r.page.keyboard.type(' API'); await r.page.keyboard.press('Enter')
   await expect(chip(a.tabId).locator('.name')).toHaveText('Payments API')
-  await chip(a.tabId).dblclick(); await r.page.keyboard.type('zzz'); await r.page.keyboard.press('Escape')
+  await menu(a.tabId, 'Rename'); await r.page.keyboard.type('zzz'); await r.page.keyboard.press('Escape')
   await expect(chip(a.tabId).locator('.name')).toHaveText('Payments API')
   await r.page.keyboard.press('F2')
   await expect(box).toHaveValue('Payments API')
   await box.fill(''); await r.page.keyboard.press('Enter')
   await expect.poll(async () => (await tabs())[0]!.name).toBeNull()
   // An automatic name is also what the box starts from.
-  await chip(a.tabId).dblclick(); await expect(box).toHaveValue('repo')
+  await menu(a.tabId, 'Rename'); await expect(box).toHaveValue('repo')
   await r.page.keyboard.type('!'); await r.page.locator('.term').first().click()
   await expect.poll(async () => (await tabs())[0]!.name).toBe('repo!')
 })
@@ -258,7 +260,7 @@ test('tab card: name, color, labels, group and switches in one place', async () 
   await expect.poll(async () => { const t = (await tabs()).find((x) => x.id === a.tabId)!; return [t.name, t.color, t.labelIds.length, t.muted, t.pinned, t.icon] }).toEqual(['Alpha two', 'purple', 1, true, true, '🚀'])
   await r.page.keyboard.press('Escape'); await expect(card).toHaveCount(0)
   // Esc while typing a name discards it.
-  await chip(b.tabId).hover(); await chip(b.tabId).getByRole('button', { name: 'Edit Beta' }).click()
+  await chip(b.tabId).dblclick()
   await expect(box).toBeFocused(); await r.page.keyboard.type('zzz'); await r.page.keyboard.press('Escape')
   await expect(card).toHaveCount(0)
   expect((await tabs()).find((x) => x.id === b.tabId)!.name).toBe('Beta')
@@ -306,7 +308,7 @@ test('nothing spills out of the window at the smallest size', async () => {
     expect(out, key).toEqual([])
     await r.page.keyboard.press('Escape')
   }
-  await chip(a.tabId).click({ button: 'right' }); await r.page.waitForTimeout(200)
+  await more(a.tabId); await r.page.waitForTimeout(200)
   expect(await r.page.locator('.menu').first().evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight })).toBe(true)
 })
 test('new tabs are terminals everywhere, never the Claude prompt', async () => {
@@ -419,20 +421,21 @@ test('labels page: edit, categories, add in any of them, reorder, merge, delete,
   // Empty categories are offered in the picker too, and survive a restart.
   await r.quit(); await r.launch(); await chip(a.tabId).click(); await r.page.keyboard.press('Meta+l'); await expect(r.page.getByRole('tab', { name: 'empty one' })).toBeVisible(); await r.page.getByRole('tab', { name: 'empty one' }).click(); await r.page.getByLabel('Find or add a label').fill('Owl'); await expect(r.page.getByRole('button', { name: 'Create "Owl" in empty one' })).toBeVisible(); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await labels()).find((l) => l.name === 'Owl')?.group).toBe('empty one')
 })
-test('double-click renames: row, toolbar title, top strip, and while the list moves', async () => {
-  const a = await r.tab(sp, 'Alpha', 'claude'), b = await r.tab(sp, 'Beta'), box = r.page.getByRole('textbox', { name: 'Tab name' })
+test('double-click opens the edit card on a row, the top strip and while the list moves; the toolbar title still renames', async () => {
+  const a = await r.tab(sp, 'Alpha', 'claude'), b = await r.tab(sp, 'Beta'), box = r.page.getByRole('textbox', { name: 'Tab name' }), card = r.page.getByRole('dialog', { name: 'Edit tab' })
   const name = async (id: string) => (await tabs()).find((t) => t.id === id)!.name
   await chip(b.tabId).click()
   const twice = async (sel: string, gap = 140) => { const x = (await r.page.locator(sel).first().boundingBox())!, px = x.x + Math.min(48, x.width / 2), py = x.y + x.height / 2; await r.page.mouse.move(px, py); await r.page.mouse.down({ clickCount: 1 }); await r.page.mouse.up({ clickCount: 1 }); await r.page.waitForTimeout(gap); await r.page.mouse.down({ clickCount: 2 }); await r.page.mouse.up({ clickCount: 2 }) }
-  await twice(`[data-tab="${a.tabId}"]`); await expect(box).toHaveValue('Alpha'); await expect(box).toBeFocused(); await r.page.keyboard.type(' 1'); await r.page.keyboard.press('Enter'); await expect.poll(() => name(a.tabId)).toBe('Alpha 1')
+  await twice(`[data-tab="${a.tabId}"]`); await expect(card).toBeVisible(); await expect(card.getByLabel('Tab name')).toHaveValue('Alpha'); await expect(r.page.locator('.tab .name input')).toHaveCount(0)
+  await card.getByLabel('Tab name').press('End'); await r.page.keyboard.type(' 1'); await r.page.keyboard.press('Enter'); await expect.poll(() => name(a.tabId)).toBe('Alpha 1'); await r.page.keyboard.press('Escape'); await expect(card).toHaveCount(0)
   for (const gap of [60, 200]) { await twice('[data-title]', gap); await expect(box).toHaveValue(/^Alpha/); await expect(r.page.locator('.card')).toHaveCount(0); await r.page.keyboard.type('x'); await r.page.keyboard.press('Enter') }
   await expect.poll(() => name(a.tabId)).toBe('Alpha 1xx')
-  await r.page.locator('[data-title]').click(); await expect(r.page.getByRole('dialog', { name: 'Edit tab' })).toBeVisible(); await r.page.keyboard.press('Escape')
+  await r.page.locator('[data-title]').click(); await expect(card).toBeVisible(); await r.page.keyboard.press('Escape')
   // The list jumps between the two clicks, as it does when something waiting is dismissed.
-  await chip(b.tabId).click(); const bx = (await chip(a.tabId).boundingBox())!; await r.page.mouse.click(bx.x + 48, bx.y + 10, { clickCount: 1 }); await r.page.evaluate(() => { const e = document.createElement('div'); e.style.height = '34px'; document.querySelector('.list-scroll')!.prepend(e) }); await r.page.mouse.down({ clickCount: 2 }); await r.page.mouse.up({ clickCount: 2 }); await expect(box).toHaveValue('Alpha 1xx'); await r.page.keyboard.press('Escape')
-  // Two slow clicks are not a rename.
-  await r.page.waitForTimeout(800); await chip(b.tabId).click(); await r.page.waitForTimeout(900); await chip(b.tabId).click(); await expect(box).toHaveCount(0)
-  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Along the top' }).click(); await r.page.keyboard.press('Escape'); await twice(`.strip [data-tab="${b.tabId}"]`); await expect(box).toHaveValue('Beta'); await r.page.keyboard.type('!'); await r.page.keyboard.press('Enter'); await expect.poll(() => name(b.tabId)).toBe('Beta!')
+  await chip(b.tabId).click(); const bx = (await chip(a.tabId).boundingBox())!; await r.page.mouse.click(bx.x + 48, bx.y + 10, { clickCount: 1 }); await r.page.evaluate(() => { const e = document.createElement('div'); e.style.height = '34px'; document.querySelector('.list-scroll')!.prepend(e) }); await r.page.mouse.down({ clickCount: 2 }); await r.page.mouse.up({ clickCount: 2 }); await expect(card.getByLabel('Tab name')).toHaveValue('Alpha 1xx'); await r.page.keyboard.press('Escape')
+  // Two slow clicks open nothing.
+  await r.page.waitForTimeout(800); await chip(b.tabId).click(); await r.page.waitForTimeout(900); await chip(b.tabId).click(); await expect(card).toHaveCount(0)
+  await r.page.keyboard.press('Meta+,'); await r.page.getByRole('button', { name: 'Look' }).click(); await r.page.getByRole('radio', { name: 'Along the top' }).click(); await r.page.keyboard.press('Escape'); await twice(`.strip [data-tab="${b.tabId}"]`); await expect(card.getByLabel('Tab name')).toHaveValue('Beta')
 })
 test('the note is its own section in the edit view: already open, saves as you type, shows on the tab', async () => {
   const labelIds = Object.fromEntries((await r.state()).state.labels.map((l) => [l.name, l.id]))
@@ -475,8 +478,8 @@ test('colors are the 24 as circles, in the card and menus; nothing of the 0.3 ma
   // Picking a label never changes the tab's color.
   await card.getByLabel('Find or add a label').fill('hotf'); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await tabs())[0]!.labelIds.length).toBe(1); expect((await tabs())[0]!.color).toBeNull()
   await expect(card.getByRole('tab')).toHaveText(['General', 'Pull requests', 'Work']); await r.page.keyboard.press('Escape')
-  await chip(a.tabId).click({ button: 'right' }); await expect(r.page.locator('.menu .swatches')).toHaveCount(0); await r.page.locator('.menu').first().screenshot({ path: 'test-results/menu.png' })
-  expect(await r.page.locator('.menu').first().locator('.mlabel').allTextContents()).toEqual(['Rename', 'Edit tab…', 'Pin', 'Group', 'New group', 'Queue a prompt…', 'Put away until it needs you', 'Close other tabs', 'Close'])
+  await more(a.tabId); await expect(r.page.locator('.menu .swatches')).toHaveCount(0); await r.page.locator('.menu').first().screenshot({ path: 'test-results/menu.png' })
+  expect(await r.page.locator('.menu').first().locator('.mlabel').allTextContents()).toEqual(['Rename', 'Edit tab…', 'Pin', 'Mark as unread', 'Group', 'New group', 'Queue a prompt…', 'Put away until it needs you', 'Close other tabs', 'Close'])
   for (const x of ['Marks…', 'Own icon…', 'Copy tab name', 'Remove color and label']) await expect(r.page.locator('.menu').getByText(x, { exact: true })).toHaveCount(0)
   await r.page.keyboard.press('Escape'); await r.page.keyboard.press('Meta+l'); await expect(r.page.getByRole('dialog', { name: 'Labels for A' })).toBeVisible(); await expect(r.page.locator('.tm')).toHaveCount(0); await r.page.keyboard.press('Escape')
   await r.page.keyboard.press('Meta+,'); await expect(r.page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Marks' })).toHaveCount(0); await r.page.keyboard.press('Escape')
@@ -553,10 +556,25 @@ test('typing lands in the terminal after clicking a tab, its space, or closing a
   await chip(b.tabId).click(); await inTerm()
   await r.page.keyboard.press('Meta+,'); await r.page.keyboard.press('Escape'); await inTerm()
   await r.page.keyboard.press('Meta+e'); await r.page.keyboard.press('Escape'); await inTerm()
-  await chip(b.tabId).dblclick()
+  await menu(b.tabId, 'Rename')
   await r.page.waitForTimeout(200)
   await expect(r.page.getByRole('textbox', { name: 'Tab name' })).toBeFocused()
   await r.page.keyboard.type('2'); await r.page.keyboard.press('Enter')
   await expect(chip(b.tabId).locator('.name')).toHaveText('B2'); await inTerm()
 })
 void DaemonClient
+test('right-click opens the menu, double-click the edit card, no ⋯ button; a tab can be marked unread until you go back to it', async () => {
+  const a = await r.tab(sp, 'Alpha'), b = await r.tab(sp, 'Beta')
+  await chip(a.tabId).hover(); await expect(chip(a.tabId).getByRole('button', { name: /^More for|^Edit / })).toHaveCount(0)
+  await chip(a.tabId).dblclick(); await expect(r.page.getByRole('dialog', { name: 'Edit tab' })).toBeVisible(); await expect(r.page.locator('.menu')).toHaveCount(0); await r.page.keyboard.press('Escape')
+  await chip(a.tabId).click({ button: 'right' }); await expect(r.page.locator('.menu').first()).toContainText('Mark as unread'); await r.page.keyboard.press('Escape')
+  await menu(a.tabId, 'Mark as unread'); await expect.poll(async () => (await tabs()).find((t) => t.id === a.tabId)!.unread).toBe(true)
+  await expect(chip(a.tabId).locator('.udot')).toBeVisible(); await expect(r.page.getByRole('button', { name: 'Inbox' }).locator('.dot')).toHaveText('1')
+  await r.page.keyboard.press('Meta+i'); await expect(r.page.getByRole('dialog', { name: 'Inbox' })).toContainText('Marked unread'); await r.page.keyboard.press('Escape')
+  await chip(b.tabId).click(); await chip(a.tabId).click(); await expect.poll(async () => (await tabs()).find((t) => t.id === a.tabId)!.unread).toBe(false)
+  await expect(chip(a.tabId).locator('.udot')).toHaveCount(0)
+})
+test('settings say who made the app', async () => {
+  await r.page.keyboard.press('Meta+,'); const d = r.page.getByRole('dialog', { name: 'Settings' })
+  await expect(d.locator('.credit')).toContainText('by Anton Pushkin'); await d.getByRole('button', { name: 'About' }).click(); await expect(d.locator('.about')).toContainText('Created by Anton Pushkin')
+})

@@ -60,7 +60,7 @@ export type Op =
   | { op: 'space.update'; id: string; patch: Partial<Pick<Space, 'color' | 'path'>> }
   | { op: 'space.move'; id: string; to: number }
   | { op: 'tab.rename'; id: string; name: string }
-  | { op: 'tab.update'; ids: string[]; patch: Partial<Pick<Tab, 'color' | 'icon' | 'muted' | 'settled' | 'note' | 'focusedPane' | 'zoomedPane'>> }
+  | { op: 'tab.update'; ids: string[]; patch: Partial<Pick<Tab, 'color' | 'icon' | 'muted' | 'settled' | 'unread' | 'note' | 'focusedPane' | 'zoomedPane'>> }
   | { op: 'tab.pin'; ids: string[]; pinned: boolean }
   | { op: 'tab.move'; ids: string[]; before: string | null; groupId?: string | null }
   | { op: 'tab.space'; ids: string[]; spaceId: string }
@@ -208,7 +208,7 @@ export function applyOp(s: State, o: Op): void {
       t.zoomedPane = null
       s.tabs.splice(s.tabs.indexOf(t) + 1, 0, {
         id: o.newTabId ?? uid(), spaceId: t.spaceId, groupId: t.groupId, name: null, color: null, icon: null, labelIds: [], pinned: false,
-        muted: false, settled: false, note: '', queue: [], root: { type: 'leaf', ...leaf }, focusedPane: leaf.id, zoomedPane: null, createdAt: Date.now()
+        muted: false, settled: false, unread: false, note: '', queue: [], root: { type: 'leaf', ...leaf }, focusedPane: leaf.id, zoomedPane: null, createdAt: Date.now()
       })
       break
     }

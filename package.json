@@ -4,6 +4,10 @@
   "version": "0.3.2",
   "private": true,
   "description": "Desktop terminal manager for Claude Code agents",
+  "author": {
+    "name": "Anton Pushkin",
+    "url": "https://github.com/pushkinman"
+  },
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -46,7 +50,6 @@
     "vitest": "^5.1.2",
     "zustand": "^5.1.0"
   },
-  "author": "AgentManager",
   "build": {
     "appId": "app.agentmanager.desktop",
     "productName": "AgentManager",
@@ -84,7 +87,8 @@
       "identity": "-",
       "hardenedRuntime": false,
       "category": "public.app-category.developer-tools"
-    }
+    },
+    "copyright": "Copyright © 2026 Anton Pushkin"
   },
   "packageManager": "pnpm@9.15.0"
 }

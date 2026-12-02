@@ -4,7 +4,7 @@ import { rollup, urgency } from '@shared/status'
 import { leaves, spaceName } from '@shared/tabOps'
 import { call } from '../api'
 import { keyOf, COMMANDS, pretty } from '../stores/commands'
-import { agents, compose, foldSpace, goSpace, goTab, goTerminal, guard, leadPane, nameOf, needsAttention, newTab, op, openSpace, reasonOf, set, spaceLabel, statusOf, ui, useUI, type MenuItem } from '../stores/store'
+import { agents, compose, foldSpace, goSpace, goTab, goTerminal, guard, leadPane, nameOf, needsAttention, unreadTabs, newTab, op, openSpace, reasonOf, set, spaceLabel, statusOf, ui, useUI, type MenuItem } from '../stores/store'
 import { hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, useNow } from './bits'
 import { Icon, IconButton, Kbd } from './icons'
@@ -96,7 +96,7 @@ function Flat({ rows }: { rows: [string, Tab[]][] }) {
 
 export function Sidebar() {
   const s = useUI(), [dropAt, setDropAt] = useState<string | null>(null)
-  const wait = needsAttention(s).length
+  const wait = needsAttention(s).length + unreadTabs(s).length
   const pinnedFirst = (a: Tab, b: Tab) => { const p = (t: Tab) => Number(leaves(t.root).some((l) => s.state.terminals[l.terminalId]?.pinned)); return p(b) - p(a) || urgency(statusOf(a, s.runtime)) - urgency(statusOf(b, s.runtime)) || (leadPane(a, s.runtime)?.since ?? 0) - (leadPane(b, s.runtime)?.since ?? 0) }
   const agentTabs = [...new Map(agents(s).map((a) => [a.tab.id, a.tab])).values()].filter((t) => !t.settled && (!s.labelFilter.length || s.labelFilter.some((l) => t.labelIds.includes(l)))).sort(pinnedFirst)
   const byUrgency = (Object.keys(HEADS) as (keyof typeof HEADS)[]).map((k): [string, Tab[]] => [HEADS[k], agentTabs.filter((t) => statusOf(t, s.runtime) === k)])
@@ -128,6 +128,7 @@ export function Sidebar() {
       <div className="sfoot">
         {meter ? <div className="limits" title="Plan usage reported by Claude Code">{([['5h', meter.fiveHourPct, meter.fiveHourResets], ['Week', meter.sevenDayPct, meter.sevenDayResets]] as const).map(([k, v, r]) => v !== undefined && <div key={k} className={v > 80 ? 'hot' : ''} title={r ? `Resets ${new Date(r * 1000).toLocaleString()}` : ''}><span>{k} <b>{Math.round(v)}%</b></span><i><i style={{ width: `${Math.min(100, v)}%` }} /></i></div>)}</div> : <span className="spring" />}
         <IconButton n="inbox" label="Inbox" hint={keyFor('inbox')} badge={wait} onClick={() => set({ overlay: { kind: 'inbox' } })} />
+        <IconButton n="archive" label="Archive" hint={keyFor('archive')} onClick={() => set({ overlay: { kind: 'archive' } })} />
         <IconButton n="gear" label="Settings" hint={keyFor('settings')} onClick={() => set({ overlay: { kind: 'settings' } })} />
       </div>
       <div className="grip" role="separator" aria-orientation="vertical" onPointerDown={(e) => {

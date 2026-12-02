@@ -1,4 +1,4 @@
-import type { Attention, ClaudeLaunch, GitInfo, Health, Runtime, State, Tab } from './model'
+import type { Attention, ClaudeLaunch, ClosedTab, GitInfo, Health, Runtime, State, Tab } from './model'
 import type { Counts } from './state'
 import type { Op } from './tabOps'
 
@@ -10,6 +10,10 @@ export interface DataInfo { dir: string; mirror: string | null; health: Health; 
 export interface SessionInfo { archived?: boolean; id: string; cwd: string; title: string; updated: number; messages: number }
 export interface Worktree { path: string; branch: string | null; main: boolean; locked: boolean; dirty: boolean }
 export interface ChangeFile { path: string; status: string; staged: boolean }
+/** What a closed tab left behind, for viewing it in the archive. */
+export interface ClosedDetail {
+  panes: { terminalId: string; name: string | null; kind: 'shell' | 'claude'; cwd: string; sessionId: string | null; output: string; messages: { role: 'user' | 'assistant'; text: string; at: number | null }[] }[]
+}
 
 export interface NewTab {
   spaceId?: string; path?: string; kind: 'shell' | 'claude'; cwd?: string
@@ -19,7 +23,7 @@ export interface NewTab {
 /** Every daemon request: params → result. The same map types the app, the CLI and the daemon. */
 export interface Api {
   hello: (p: { protocol: number; role: 'app' | 'cli' }) => { protocol: number; version: string; pid: number }
-  snapshot: (p: object) => { state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo>; health?: Health }
+  snapshot: (p: object) => { state: State; runtime: Record<string, Runtime>; git: Record<string, GitInfo>; health?: Health; closed?: number }
   op: (p: { ops: Op[] }) => null
   'space.create': (p: { path: string; name?: string; parentSpaceId?: string; worktreeBranch?: string; empty?: boolean }) => { spaceId: string; tabId: string | null }
   'space.close': (p: { id: string }) => null
@@ -46,6 +50,13 @@ export interface Api {
   'worktree.remove': (p: { spaceId: string }) => null
   sessions: (p: { cwd?: string }) => SessionInfo[]
   'tab.reopen': (p: { id?: string }) => { tabId: string }
+  /** The archive of closed tabs, newest first. */
+  'closed.list': (p: object) => ClosedTab[]
+  'closed.read': (p: { id: string }) => ClosedDetail
+  /** Deletes for good: the entry, its saved output and its conversation copies. */
+  'closed.delete': (p: { ids: string[] }) => null
+  /** Clears what you marked unread, and finished-but-unseen, for these terminals. */
+  seen: (p: { ids: string[] }) => null
   'data.info': (p: object) => DataInfo
   'data.backup': (p: object) => { id: string | null }
   'data.restore': (p: { id: string }) => { counts: Counts }
@@ -71,6 +82,7 @@ export interface Events {
   message: { id: string | null; text: string }
   focus: { tabId: string }
   health: Health
+  closed: { count: number }
 }
 export type EventName = keyof Events
 

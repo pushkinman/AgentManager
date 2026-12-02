@@ -4,7 +4,7 @@ import { rollup } from '@shared/status'
 import { leaves, spaceName } from '@shared/tabOps'
 import { call } from '../api'
 import { fork, groupTabs } from '../stores/commands'
-import { activeTab, clickedTab, closeTabs, goTab, guard, leadPane, nameOf, op, openCard, pickTabs, reasonOf, set, spaceLabel, statusOf, targets, ui, useUI, type MenuItem } from '../stores/store'
+import { activeTab, clickedTab, closeTabs, goTab, guard, isUnread, leadPane, markRead, markUnread, nameOf, op, openCard, pickTabs, reasonOf, set, spaceLabel, statusOf, targets, ui, useUI, type MenuItem } from '../stores/store'
 import { fill, hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, statusWord, useNow } from './bits'
 import { Icon } from './icons'
@@ -23,6 +23,7 @@ export function tabMenu(t: Tab): MenuItem[] {
     ...(many ? [] : [{ label: 'Rename', icon: 'edit', key: 'F2', run: () => set({ editing: `tab:${t.id}` }) }]),
     { label: many ? `Edit ${ids.length} tabs…` : 'Edit tab…', icon: 'palette', key: '⌘E', run: () => { const r = rowEl()?.getBoundingClientRect(); if (r) openCard(t.id, r) } },
     { label: t.pinned ? 'Unpin' : many ? `Pin ${ids.length} tabs` : 'Pin', icon: 'pin', run: () => void op({ op: 'tab.pin', ids, pinned: !t.pinned }) },
+    tabs.some((x) => isUnread(x, s)) ? { label: 'Mark as read', icon: 'read', run: () => markRead(ids) } : { label: 'Mark as unread', icon: 'unread', run: () => markUnread(ids) },
     {},
     { label: 'Group', icon: 'group', sub: [
       { label: many ? `New group from ${ids.length} tabs` : 'New group', run: () => groupTabs(ids) },
@@ -110,8 +111,8 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
   const second = !strip && (s.density === 'cozy' || status === 'blocked' || status === 'error') && (below.length > 0 || reason || showSpace)
   const note = strip || s.density !== 'cozy' ? '' : t.note.trim().replace(/\s+/g, ' ')
   return (
-    <div ref={ref} role="tab" aria-label={[name, statusWord(status), ...labels.map((l) => l.name)].join(', ')} aria-selected={on} tabIndex={on ? 0 : -1} data-tab={t.id} draggable={!editing}
-      className={`tab ${strip ? 'chip' : 'line'} ${on ? 'on' : ''} ${sel ? 'picked' : ''} ${t.pinned ? 'pinned' : ''} ${tint ? 'tinted' : ''} ${t.color ? 'own' : ''} s-${status} ${drop?.id === t.id ? `drop-${drop.where}` : ''}`}
+    <div ref={ref} role="tab" aria-label={[name, ...(t.unread ? ['unread'] : []), statusWord(status), ...labels.map((l) => l.name)].join(', ')} aria-selected={on} tabIndex={on ? 0 : -1} data-tab={t.id} draggable={!editing}
+      className={`tab ${strip ? 'chip' : 'line'} ${t.unread ? 'unread' : ''} ${on ? 'on' : ''} ${sel ? 'picked' : ''} ${t.pinned ? 'pinned' : ''} ${tint ? 'tinted' : ''} ${t.color ? 'own' : ''} s-${status} ${drop?.id === t.id ? `drop-${drop.where}` : ''}`}
       style={{ ['--tc' as string]: fill(tint) }} title={[name, statusWord(status), labels.map(labelTitle).join('  '), reason, t.note].filter(Boolean).join('\n')}
       onClick={click} onAuxClick={(e) => { if (e.button === 1) closeTabs([t.id]) }}
       onKeyDown={(e) => {
@@ -127,6 +128,7 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
       {t.icon && <span className="tmark"><Mark icon={t.icon} color={tint} size={16} /></span>}
       <div className="tmain">
         <div className="l1">
+          {t.unread && !editing && <i className="udot" title="Unread" />}
           {editing ? <InlineRename value={name} label="Tab name" onSave={(v) => void op({ op: 'tab.rename', id: t.id, name: v })} /> : <span className="name">{name}</span>}
           {inline.map((l) => <LabelPill key={l.id} l={l} {...(strip ? { only: 'icon' as const } : {})} />)}
           {t.queue.length > 0 && <span className="meta" title={`${t.queue.length} queued`}><Icon n="queue" size={12} />{t.queue.length}</span>}
@@ -138,7 +140,6 @@ export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab;
         {note && <div className="l3"><Icon n="note" size={12} /><span>{note}</span></div>}
       </div>
       {!editing && <span className="acts">
-        {!strip && <button className="ib sm" aria-label={`Edit ${name}`} tabIndex={-1} onClick={(e) => { e.stopPropagation(); openCard(t.id, ref.current!.getBoundingClientRect()) }}><Icon n="more" size={14} /></button>}
         <button className="ib sm" aria-label={`Close ${name}`} tabIndex={-1} onClick={(e) => { e.stopPropagation(); closeTabs([t.id]) }}><Icon n="close" size={12} /></button>
       </span>}
     </div>

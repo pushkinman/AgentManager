@@ -16,7 +16,7 @@ test('export, lose everything, import it back; then add it a second time', async
   await openData(); await r.page.getByRole('button', { name: 'Export…' }).click()
   await expect(r.page.locator('.toast')).toContainText('Exported and checked'); expect(existsSync(f)).toBe(true)
   await r.page.screenshot({ path: 'test-results/data.png' })
-  await r.page.keyboard.press('Escape'); await r.c.call('space.close', { id: sp }); await r.c.call('op', { ops: [{ op: 'closed.forget', ids: (await r.state()).state.closed.map((c) => c.id) }] })
+  await r.page.keyboard.press('Escape'); await r.c.call('space.close', { id: sp }); await r.c.call('closed.delete', { ids: (await r.c.call('closed.list', {})).map((c) => c.id) })
   expect(await names()).toEqual([])
   await openData(); await r.page.getByRole('button', { name: 'Import…' }).click()
   const d = r.page.getByRole('dialog', { name: 'Import this file?' }); await expect(d).toContainText('1 space, 2 tabs, 23 labels')
@@ -40,7 +40,8 @@ test('back up, change things, go back, and undo going back', async () => {
 test('reopen a closed tab with the keyboard and from the list', async () => {
   const a = await r.tab(sp, 'Alpha'), b = await r.tab(sp, 'Beta'); await r.c.call('tab.close', { ids: [a.tabId] }); await r.c.call('tab.close', { ids: [b.tabId] })
   await r.page.keyboard.press('Meta+Shift+t'); await expect.poll(names).toEqual(['Beta']); await expect(r.page.locator(`[data-tab="${b.tabId}"]`)).toHaveAttribute('aria-selected', 'true')
-  await openData(); await r.page.getByRole('list', { name: 'Closed tabs' }).getByRole('button', { name: 'Reopen' }).click(); await expect.poll(names).toEqual(['Alpha', 'Beta'])
+  await r.page.keyboard.press('Meta+Shift+a'); const ar = r.page.getByRole('dialog', { name: 'Archive' }); await ar.getByRole('list', { name: 'Archived tabs' }).getByText('Alpha').click()
+  await ar.getByRole('button', { name: 'Restore', exact: true }).click(); await expect.poll(names).toEqual(['Alpha', 'Beta']); await expect(ar).toHaveCount(0)
 })
 test('view choices survive the browser cache being wiped', async () => {
   const a = await r.tab(sp, 'Alpha'), b = await r.tab(sp, 'Beta'); await r.page.locator(`[data-tab="${b.tabId}"]`).click()

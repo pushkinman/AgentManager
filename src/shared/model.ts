@@ -38,6 +38,8 @@ export const Tab = z.object({
   pinned: z.boolean().default(false),
   muted: z.boolean().default(false),
   settled: z.boolean().default(false),
+  /** Marked unread by you; cleared when you next open the tab. */
+  unread: z.boolean().default(false),
   note: z.string().default(''),
   queue: z.array(z.string()).default([]),
   root: PaneNode, focusedPane: z.string(),
@@ -129,6 +131,8 @@ export const Settings = z.object({
   worktreeDir: z.string().default('~/.agentmanager/worktrees'),
   /** Keep copies of Claude conversations, which Claude Code deletes after 30 days by default. */
   archive: z.boolean().default(true),
+  /** Closed tabs stay in the archive this many days, then are deleted for good. */
+  keepClosedDays: z.number().int().min(1).max(36500).default(365),
   /** Show a terminal's earlier output again after the background service restarts. */
   restoreScreens: z.boolean().default(true),
   /** Extra folder, such as one in iCloud Drive, that also receives backups. */
@@ -152,7 +156,7 @@ export const State = z.object({
   /** Raised when saved colors and labels are brought in line with the current set, once. */
   marks: z.number().default(0),
   schema: z.number().default(2),
-  /** Recently closed tabs, newest first. */
+  /** Closed tabs from versions before the archive had its own file; moved there on start. */
   closed: z.array(ClosedTab).default([]),
   /** View choices: sidebar, density, which tab is showing. */
   ui: z.record(z.string(), z.unknown()).default({}),

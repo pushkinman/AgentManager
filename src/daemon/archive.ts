@@ -65,6 +65,8 @@ export class Archive {
     if (existsSync(files) && !existsSync(join(dir, id))) cpSync(files, join(dir, id), { recursive: true, mode: constants.COPYFILE_FICLONE })
     return true
   }
+  /** Deletes the copy kept here. Claude's own file, if it still has one, is left alone. */
+  remove(id: string) { if (SESSION.test(id)) rmSync(join(this.dir, id), { recursive: true, force: true }) }
   list(): ArchiveMeta[] {
     if (!existsSync(this.dir)) return []
     return readdirSync(this.dir).filter((d) => this.has(d)).map((d) => this.metaOf(d) ?? { id: d, cwd: '/', project: '', size: statSync(this.file(d)).size, mtime: 0, savedAt: 0 })

@@ -11,7 +11,7 @@ export interface MenuItem { label?: string; key?: string; icon?: string; danger?
 export type Overlay =
   | { kind: 'palette' } | { kind: 'inbox' } | { kind: 'settings'; section?: string } | { kind: 'labels'; tabIds: string[] }
   | { kind: 'icon'; tabIds: string[] } | { kind: 'resume' } | { kind: 'queue'; tabId: string } | { kind: 'broadcast'; tabIds: string[] }
-  | { kind: 'worktree'; spaceId: string } | { kind: 'snippets' } | { kind: 'peek'; terminalId: string }
+  | { kind: 'worktree'; spaceId: string } | { kind: 'snippets' } | { kind: 'peek'; terminalId: string } | { kind: 'archive' }
   | { kind: 'confirm'; title: string; body: string; action: string; run: () => void }
   | { kind: 'choose'; title: string; body: string; options: { label: string; danger?: boolean; run: () => void }[] }
   | { kind: 'color'; title: string; value: string | null; onPick: (c: string | null) => void }
@@ -21,6 +21,8 @@ interface UI {
   spaceId: string | null; tabBySpace: Record<string, string>; selected: string[]; editing: string | null
   overlay: Overlay | null; menu: { x: number; y: number; items: MenuItem[] } | null; toasts: Toast[]
   sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; labelStyle: 'full' | 'icon' | 'text'; folded: string[]; compose: boolean; card: { tabId: string; ids?: string[]; x: number; y: number; note?: boolean } | null; update: UpdateInfo | null; health: Health | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
+  /** How many closed tabs the archive holds, and a counter that moves whenever it changes. */
+  closedCount: number; closedRev: number
 }
 const KEY = 'am.ui'
 /** View choices are kept by the service with everything else. The browser copy only avoids a flash at startup. */
@@ -41,7 +43,7 @@ export const useUI = create<UI>(() => ({
   ready: false, up: false, state: emptyState(), runtime: {}, git: {}, spaceId: null, tabBySpace: {}, selected: [], editing: null,
   overlay: null, menu: null, toasts: [], sidebar: true, sidebarWidth: 276, changes: false, find: null, labelFilter: [],
   view: 'space', tabPos: 'side', density: 'cozy', glass: false, labelStyle: 'full', folded: [], compose: false, card: null, update: null, health: null,
-  focused: true, dark: matchMedia('(prefers-color-scheme: dark)').matches, flash: null, ...load()
+  focused: true, dark: matchMedia('(prefers-color-scheme: dark)').matches, flash: null, closedCount: 0, closedRev: 0, ...load()
 }))
 export const ui = useUI.getState
 export const set = useUI.setState
@@ -83,6 +85,8 @@ export function agents(s: UI): AgentRow[] {
   return out
 }
 export const byUrgency = (a: AgentRow, b: AgentRow) => Number(b.pinned) - Number(a.pinned) || urgency(a.rt.status) - urgency(b.rt.status) || a.rt.since - b.rt.since
+/** Tabs you marked unread, other than those already waiting for you. */
+export const unreadTabs = (s: UI) => { const wait = new Set(needsAttention(s).map((a) => a.tab.id)); return s.state.tabs.filter((t) => t.unread && !wait.has(t.id)) }
 export const needsAttention = (s: UI) => agents(s).filter((a) => ['blocked', 'error', 'done'].includes(a.rt.status)).sort((a, b) => urgency(a.rt.status) - urgency(b.rt.status) || a.rt.since - b.rt.since)
 
 /* ---------- actions ---------- */
@@ -122,6 +126,17 @@ export function goTerminal(id: string) {
   set({ overlay: null })
 }
 export const focusPane = (t: Tab, pane: string) => { if (t.focusedPane !== pane) void op({ op: 'tab.update', ids: [t.id], patch: { focusedPane: pane, ...(t.zoomedPane ? { zoomedPane: pane } : {}) } }) }
+
+/** Unread means marked by you, or finished while you were away. */
+export const isUnread = (t: Tab, s: Pick<UI, 'runtime'> = ui()) => t.unread || ['done', 'error'].includes(statusOf(t, s.runtime))
+export function markRead(ids: string[]) {
+  const tabs = ui().state.tabs.filter((t) => ids.includes(t.id))
+  if (tabs.some((t) => t.unread)) void op({ op: 'tab.update', ids, patch: { unread: false } })
+  const terms = tabs.flatMap((t) => leaves(t.root).map((l) => l.terminalId))
+  // An older background service does not know this request; the flag above is still cleared.
+  if (terms.length) void call('seen', { ids: terms }).catch(() => {})
+}
+export const markUnread = (ids: string[]) => void op({ op: 'tab.update', ids, patch: { unread: true } })
 
 /** The tab an action applies to: the multi-selection when it includes the clicked tab. */
 /** Adds these to the selection, or takes them out if they all are in it. */
@@ -192,7 +207,7 @@ function applyBoot(d: any) {
   set((s) => {
     const st = fill(d.state), saved = s.ready || cachedAt() > Number(st.ui?.at ?? 0) ? {} : goodPrefs(st.ui ?? {}), want = { ...s, ...saved }.spaceId, ok = st.spaces.some((x) => x.id === want)
     if (Object.keys(saved).length) sentPrefs = JSON.stringify(prefs({ ...s, ...saved } as UI))
-    return { ...saved, ready: true, up: true, health: d.health ?? null, state: st, runtime: d.runtime, git: d.git, spaceId: ok ? want : st.spaces[0]?.id ?? null }
+    return { ...saved, ready: true, up: true, health: d.health ?? null, closedCount: d.closed ?? st.closed.length, closedRev: s.closedRev + 1, state: st, runtime: d.runtime, git: d.git, spaceId: ok ? want : st.spaces[0]?.id ?? null }
   })
   termBus.dispatchEvent(new Event('reconnect'))
 }
@@ -210,6 +225,7 @@ export function start(run: (id: string) => void) {
       case 'goto': if (d.terminalId) goTerminal(d.terminalId); else goTab(d.tabId); break
       case 'command': run(d.id); break
       case 'health': set({ health: d }); break
+      case 'closed': set((s) => ({ closedCount: d.count, closedRev: s.closedRev + 1 })); break
       case 'update': set({ update: d }); break
       case 'window': set({ focused: d.focused }); break
       case 'dark': set({ dark: d }); break
@@ -225,6 +241,16 @@ export function start(run: (id: string) => void) {
     if (id !== last) { last = id; void window.am.viewing(id) }
   }
   useUI.subscribe(report)
+  // A tab you marked unread stays so until you go to it again; the one on screen when the app opens is not "gone to".
+  let shown: string | null | undefined
+  useUI.subscribe((s) => {
+    if (!s.ready) return
+    const t = activeTab(s), id = t?.id ?? null
+    if (id === shown) return
+    const first = shown === undefined
+    shown = id
+    if (!first && t?.unread) void op({ op: 'tab.update', ids: [t.id], patch: { unread: false } })
+  })
 }
 
 /* ---------- view helpers ---------- */
@@ -245,7 +271,7 @@ export function clickedTab(id: string, e: { clientX: number; clientY: number }) 
 let renamedAt = -1000
 /** The browser's own double-click event follows, and may land on a different row by then. */
 export function afterSecondClick(e: MouseEvent) { if (performance.now() - renamedAt < 300) { e.preventDefault(); e.stopPropagation() } }
-/** Runs before any other click handler: the second click of a double-click renames, wherever it lands. */
+/** Runs before any other click handler: the second click of a double-click opens the tab's edit card, wherever it lands. */
 export function secondClick(e: MouseEvent) {
   if (e.detail < 2 || e.button !== 0 || e.metaKey || e.shiftKey || e.altKey || !lastClick.id) return
   if (performance.now() - lastClick.at > 700 || Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) > 8) return
@@ -254,5 +280,6 @@ export function secondClick(e: MouseEvent) {
   const id = lastClick.id
   lastClick = { id: '', at: 0, x: 0, y: 0 }
   renamedAt = performance.now()
-  set({ editing: `tab:${id}`, card: null })
+  const row = document.querySelector(`[data-tab="${id}"]`)?.getBoundingClientRect()
+  if (row) openCard(id, row)
 }

@@ -104,11 +104,10 @@ test('record', async () => {
     await page.keyboard.press('Meta+e'); await page.waitForTimeout(700); await click('.card .sw[aria-label=Teal]'); await page.waitForTimeout(700); await page.keyboard.press('Escape'); await page.waitForTimeout(600)
   })
   await r.c.call('op', { ops: [{ op: 'tab.clearLabels', ids: [t.flaky!.tabId] }, { op: 'tab.update', ids: [t.flaky!.tabId], patch: { color: 'pink' } }] })
-  // 3. Rename by double-click, then everything else in the edit card.
+  // 3. Double-click opens the edit card: name, note, color and label in one place.
   await dress(true)
   await clip('edit', async () => {
-    const at = await point(`[data-tab="${t.landing!.tabId}"] .name`); await page.mouse.click(at.x, at.y); await page.waitForTimeout(120); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(700); await type(' v2', 110); await page.waitForTimeout(350); await page.keyboard.press('Enter'); await page.waitForTimeout(700)
-    await click('[data-title]'); await page.waitForTimeout(800); await click('.card textarea'); await type('check it on a small screen', 55); await page.waitForTimeout(700); await click('.card .sw[aria-label=Teal]'); await page.waitForTimeout(700); await click('.card .pills .lab.pick[aria-label="To do"]'); await page.waitForTimeout(900); await page.keyboard.press('Escape')
+    const at = await point(`[data-tab="${t.landing!.tabId}"] .name`); await page.mouse.click(at.x, at.y); await page.waitForTimeout(120); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(800); await type(' v2', 110); await page.waitForTimeout(500); await click('.card textarea'); await type('check it on a small screen', 55); await page.waitForTimeout(700); await click('.card .sw[aria-label=Teal]'); await page.waitForTimeout(700); await click('.card .pills .lab.pick[aria-label="To do"]'); await page.waitForTimeout(900); await page.keyboard.press('Escape')
   })
   await r.c.call('op', { ops: [{ op: 'tab.rename', id: t.landing!.tabId, name: 'Landing page' }, { op: 'tab.update', ids: [t.landing!.tabId], patch: { note: 'check it on a small screen' } }] })
   // Several at once: a whole group and one more tab, then one color for all.

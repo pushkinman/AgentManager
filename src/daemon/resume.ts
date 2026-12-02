@@ -45,3 +45,34 @@ export function listSessions(cwd?: string, limit = 60, extra: { file: string; id
   }
   return out
 }
+
+export interface Said { role: 'user' | 'assistant'; text: string; at: number | null }
+/** The spoken part of a conversation: your prompts and Claude's replies, without tool traffic. Best effort. */
+export function readConversation(file: string, limit = 300): Said[] {
+  let body: string
+  try {
+    const size = statSync(file).size, max = 24 * 1024 * 1024, fd = openSync(file, 'r'), len = Math.min(size, max), buf = Buffer.alloc(len)
+    readSync(fd, buf, 0, len, size - len)
+    closeSync(fd)
+    body = buf.toString('utf8')
+    if (size > max) body = body.slice(body.indexOf('\n') + 1)
+  } catch { return [] }
+  const out: Said[] = []
+  for (const line of body.split('\n')) {
+    let j: any
+    try { j = JSON.parse(line) } catch { continue }
+    if ((j.type !== 'user' && j.type !== 'assistant') || j.isMeta || j.isSidechain) continue
+    const t = text(j.message?.content).trim()
+    if (!t || (j.type === 'user' && t.startsWith('<'))) continue
+    const at = typeof j.timestamp === 'string' ? Date.parse(j.timestamp) : NaN
+    out.push({ role: j.type, text: t.length > 8000 ? `${t.slice(0, 8000)}…` : t, at: Number.isFinite(at) ? at : null })
+  }
+  return out.slice(-limit)
+}
+/** Where a conversation lives: Claude's own folder first, then the copy kept here. */
+export function findConversation(id: string, cwd: string, kept: string | null): string | null {
+  const root = join(claudeConfigDir(), 'projects'), first = join(root, cwd.replace(/[^A-Za-z0-9]/g, '-'), `${id}.jsonl`)
+  if (existsSync(first)) return first
+  if (existsSync(root)) for (const d of readdirSync(root)) { const f = join(root, d, `${id}.jsonl`); if (existsSync(f)) return f }
+  return kept && existsSync(kept) ? kept : null
+}

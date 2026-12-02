@@ -108,5 +108,5 @@ export function merge(into: State, add: State): void {
   const byName = <T extends { id: string; name: string }>(a: T[], b: T[]) => { for (const x of b) if (!a.some((y) => y.name === x.name)) a.push({ ...x, id: fresh(new Set(a.map((y) => y.id)), x.id) }) }
   byName(into.profiles, add.profiles); byName(into.snippets, add.snippets)
   for (const c of add.closed) if (!into.closed.some((x) => x.id === c.id)) into.closed.push(c)
-  into.closed = into.closed.sort((a, b) => b.at - a.at).slice(0, 100)
+  into.closed = into.closed.sort((a, b) => b.at - a.at)
 }

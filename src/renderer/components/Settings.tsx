@@ -7,8 +7,10 @@ import { Modal, StatusIcon, Toggle } from './bits'
 import { Data } from './Data'
 import { Icon } from './icons'
 import { Labels } from './Labels'
+import { AUTHOR, AUTHOR_URL, COPYRIGHT, REPO_URL } from '@shared/about'
+import appIcon from '../../../resources/icon.png'
 
-const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Labels', 'tag'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Data', 'folder'], ['Updates', 'away'], ['Service', 'server']] as const
+const SECTIONS = [['Alerts', 'bell'], ['Look', 'palette'], ['Labels', 'tag'], ['Claude', 'spark'], ['Keys', 'keyboard'], ['Data', 'folder'], ['Updates', 'away'], ['Service', 'server'], ['About', 'info']] as const
 const FONTS = [['SF Mono', 'ui-monospace, Menlo, monospace'], ['Menlo', 'Menlo, Monaco, monospace'], ['Monaco', 'Monaco, monospace'], ['JetBrains Mono', '"JetBrains Mono", ui-monospace, monospace'], ['Fira Code', '"Fira Code", ui-monospace, monospace']] as const
 
 function KeyRow({ c }: { c: Command }) {
@@ -37,6 +39,22 @@ function Updates() {
     {u.service && u.service !== u.version && <div className="box"><div className="srow"><span>Background service is still on {u.service}<small>It was left running so your agents were not interrupted. Restart it when they are idle to finish the update.</small></span><button onClick={() => void window.am.serviceRestart()}>Restart service…</button></div></div>}
   </>
 }
+function About() {
+  const v = useUI((s) => s.update?.version)
+  return <>
+    <div className="about">
+      <img src={appIcon} alt="" width={72} height={72} />
+      <h3>AgentManager</h3>
+      {v && <small>Version {v}</small>}
+      <p className="by">Created by <b>{AUTHOR}</b></p>
+      <small>Designed, written and maintained by {AUTHOR}. {COPYRIGHT}. Released under the MIT License.</small>
+    </div>
+    <div className="box">
+      <div className="srow"><span>Source code<small>{REPO_URL.replace('https://', '')}</small></span><button onClick={() => void window.am.openUrl(REPO_URL)}>Open on GitHub</button></div>
+      <div className="srow"><span>Author<small>{AUTHOR} · {AUTHOR_URL.replace('https://', '')}</small></span><button onClick={() => void window.am.openUrl(AUTHOR_URL)}>Profile</button></div>
+    </div>
+  </>
+}
 export function SettingsPanel({ start }: { start?: string }) {
   const s = useUI(), st = s.state.settings, [sec, setSec] = useState<string>(start ?? 'Alerts'), [sounds, setSounds] = useState<string[]>([]), [cli, setCli] = useState('')
   useEffect(() => { void window.am.sounds().then(setSounds); void window.am.cliPath().then(setCli) }, [])
@@ -47,7 +65,7 @@ export function SettingsPanel({ start }: { start?: string }) {
   return (
     <Modal title="Settings" wide>
       <div className="settings">
-        <nav>{SECTIONS.map(([x, icon]) => <button key={x} data-autofocus={x === (start ?? 'Alerts') ? '' : undefined} className={x === sec ? 'on' : ''} aria-current={x === sec} onClick={() => setSec(x)}><Icon n={icon} />{x}</button>)}</nav>
+        <nav>{SECTIONS.map(([x, icon]) => <button key={x} data-autofocus={x === (start ?? 'Alerts') ? '' : undefined} className={x === sec ? 'on' : ''} aria-current={x === sec} onClick={() => setSec(x)}><Icon n={icon} />{x}</button>)}<span className="spring" /><button className="credit" onClick={() => setSec('About')}>AgentManager{s.update?.version ? ` ${s.update.version}` : ''}<br />by {AUTHOR}</button></nav>
         <div className="spane">
           {sec === 'Alerts' && <>
             <div className="box"><table><thead><tr><th>When an agent</th><th>macOS alert</th><th>In app</th><th>Sound</th></tr></thead><tbody>{TRIGGERS.map((t) => <tr key={t}><td><StatusIcon s={t} size={14} /> {{ done: 'finishes', blocked: 'needs you', error: 'hits an error', exited: 'exits unexpectedly' }[t]}</td>{(['system', 'toast', 'sound'] as const).map((c) => <td key={c}><input type="checkbox" role="switch" aria-label={`${t} ${c}`} checked={st.notify[t][c]} onChange={(e) => put({ notify: { ...st.notify, [t]: { ...st.notify[t], [c]: e.target.checked } } })} /></td>)}</tr>)}</tbody></table></div>
@@ -88,6 +106,7 @@ export function SettingsPanel({ start }: { start?: string }) {
           {sec === 'Keys' && <><div className="box"><div className="srow"><span>Option key in terminals<small>Shortcuts sends ⌥ to the program, such as ⌥P for Claude's model switcher. Symbols types π, é and the like.</small></span><Seg label="Option key in terminals" value={st.optionKey ?? 'meta'} options={[['meta', 'Shortcuts'], ['left', 'Left only'], ['symbols', 'Symbols']]} onPick={(optionKey) => put({ optionKey })} /></div></div><div className="srow plain"><small>Click a shortcut to change it. Backspace clears it. ⌘1 to ⌘9 switch tabs, ⌘⌥1 to ⌘⌥9 switch spaces.</small><button onClick={() => put({ keys: {} })}>Reset all</button></div><div className="box">{COMMANDS.map((c) => <KeyRow key={c.id} c={c} />)}</div></>}
           {sec === 'Data' && <Data />}
           {sec === 'Updates' && <Updates />}
+          {sec === 'About' && <About />}
           {sec === 'Service' && <>
             <div className="box"><div className="srow"><span>Background service<small>Terminals keep running when you quit or update the app.</small></span><button className="danger" onClick={() => void window.am.stopAll()}>Stop everything…</button></div></div>
             <div className="box"><div className="srow col"><span>Command line<small>Add this alias to your shell profile, then run am help.</small></span><textarea readOnly rows={3} aria-label="Command line alias" value={`alias am="${cli}"`} onFocus={(e) => e.target.select()} /></div></div>

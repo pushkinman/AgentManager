@@ -1,6 +1,6 @@
 import { leaves, spaceName } from '@shared/tabOps'
 import { runCommand } from '../stores/commands'
-import { activeLeaf, activeTab, nameOf, needsAttention, newTab, op, set, statusOf, useUI, visibleTabs } from '../stores/store'
+import { activeLeaf, activeTab, nameOf, needsAttention, unreadTabs, newTab, op, set, statusOf, useUI, visibleTabs } from '../stores/store'
 import { hex } from '../themes/colors'
 import { InlineRename, openMenu, Ring, StatusIcon } from './bits'
 import { Icon, IconButton } from './icons'
@@ -22,7 +22,7 @@ function titleClick(e: React.MouseEvent, id: string) {
 export function Toolbar() {
   const s = useUI(), t = s.compose ? null : activeTab(s), sp = s.state.spaces.find((x) => x.id === s.spaceId), g = sp && s.git[sp.id]
   const leaf = activeLeaf(t), rt = leaf ? s.runtime[leaf.terminalId] : null, group = t?.groupId ? s.state.groups.find((x) => x.id === t.groupId) : null
-  const top = s.tabPos === 'top', wait = needsAttention(s).length
+  const top = s.tabPos === 'top', wait = needsAttention(s).length + unreadTabs(s).length
   return (
     <div className={`toolbar ${s.sidebar ? '' : 'nosb'}`}>
       {!s.sidebar && <><IconButton n="sidebar" label="Show sidebar" hint={keyFor('sidebar')} badge={wait} onClick={() => set({ sidebar: true })} /><IconButton n="plus" label="New tab" hint={keyFor('tab.new')} onClick={() => void newTab('shell')} /></>}

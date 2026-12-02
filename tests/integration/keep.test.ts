@@ -104,12 +104,31 @@ describe('closed tabs', () => {
     const { a, b, s1 } = await build(); const was = look(d.store.state)
     await new Promise((r) => setTimeout(r, 500)); await c.call('write', { id: a.terminalId, data: 'echo OUT$((1+1))\r' }); await until(async () => (await text(a.terminalId)).includes('OUT2'))
     await c.call('tab.close', { ids: [a.tabId, b.tabId] }); expect(d.store.state.tabs).toHaveLength(1)
-    await reboot(); expect(d.store.state.closed).toHaveLength(2)
-    await c.call('tab.reopen', {}); await c.call('tab.reopen', {}); expect(look(d.store.state)).toEqual(was); expect(d.store.state.closed).toHaveLength(0)
+    await reboot(); expect(d.closedTabs.items).toHaveLength(2); expect(d.store.state.closed).toHaveLength(0)
+    const seen = await c.call('closed.read', { id: d.closedTabs.items.find((x) => x.tab.name === 'Alpha')!.id }); expect(seen.panes[0]!.output).toContain('OUT2')
+    await c.call('tab.reopen', {}); await c.call('tab.reopen', {}); expect(look(d.store.state)).toEqual(was); expect(d.closedTabs.items).toHaveLength(0)
     await until(async () => (await text(a.terminalId)).includes('OUT2'))
     await c.call('space.close', { id: s1 }); expect(d.store.state.spaces.some((s) => s.name === 'Work')).toBe(false)
     await c.call('tab.reopen', {}); await c.call('tab.reopen', {}); expect(look(d.store.state)).toEqual(was)
     await expect(c.call('tab.reopen', {})).rejects.toThrow(/Nothing/)
+  })
+  it('stay in the archive beyond a hundred, and move there from older saved state', async () => {
+    const s1 = await space()
+    for (let i = 0; i < 105; i++) { const t = await c.call('tab.create', { spaceId: s1, kind: 'shell', name: `T${i}` }); await c.call('tab.close', { ids: [t.tabId] }) }
+    expect(d.closedTabs.items).toHaveLength(105); expect((await c.call('closed.list', {}))[0]!.tab.name).toBe('T104')
+    const old = structuredClone(d.closedTabs.items[0]!); old.id = 'from-before'; d.store.state.closed = [old]; d.store.flush()
+    await reboot(); expect(d.closedTabs.items).toHaveLength(106); expect(d.closedTabs.get('from-before')).toBeTruthy(); expect(d.store.state.closed).toHaveLength(0)
+  })
+  it('are deleted for good after the chosen period, with the conversation copies only they used', async () => {
+    transcript(); const s1 = await space(); await c.call('data.backup', {}); expect(existsSync(join(home, 'data/conversations', SID))).toBe(true)
+    const a = await c.call('tab.create', { spaceId: s1, kind: 'shell', name: 'Old' }), b = await c.call('tab.create', { spaceId: s1, kind: 'shell', name: 'New' })
+    d.store.state.terminals[a.terminalId]!.sessionId = SID
+    await c.call('tab.close', { ids: [a.tabId, b.tabId] })
+    const old = d.closedTabs.items.find((x) => x.tab.name === 'Old')!; old.at -= 40 * 86_400_000
+    await op({ op: 'settings', patch: { keepClosedDays: 30 } })
+    expect(d.closedTabs.items.map((x) => x.tab.name)).toEqual(['New']); expect(existsSync(join(home, 'data/conversations', SID))).toBe(false)
+    await c.call('closed.delete', { ids: [d.closedTabs.items[0]!.id] }); expect(d.closedTabs.items).toHaveLength(0)
+    await reboot(); expect(d.closedTabs.items).toHaveLength(0); expect(d.store.state.settings.keepClosedDays).toBe(30)
   })
 })
 describe('conversations', () => {

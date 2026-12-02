@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { createServer, connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { emptyState, State as StateSchema, type State, type Attention, type GitInfo, type PaneNode, type Runtime, type Space, type Tab, TerminalMeta, Tab as TabSchema, Space as SpaceSchema } from '../shared/model'
+import { emptyState, State as StateSchema, type State, type Attention, type ClosedTab, type GitInfo, type PaneNode, type Runtime, type Space, type Tab, TerminalMeta, Tab as TabSchema, Space as SpaceSchema } from '../shared/model'
 import { planNotification, notificationText } from '../shared/notify'
 import { expandHome } from '../shared/paths'
 import { lineReader, PROTOCOL, type Api, type EventName, type Events, type Method, type NewTab, type Params, type Request } from '../shared/protocol'
@@ -11,7 +11,8 @@ import { applyExit, applyHook, applyInterrupt, applyOsc, applySeen, clean, newRu
 import { addDefaultLabels, applyOp, leaves, mapPane, normalize, removePane, spaceName, tabName, uid } from '../shared/tabOps'
 import * as g from './git'
 import { installScripts, setUserHooks, writeSessionSettings } from './hooks'
-import { listSessions } from './resume'
+import { findConversation, listSessions, readConversation } from './resume'
+import { ClosedTabs, DAY } from './closed'
 import { Archive, SESSION } from './archive'
 import { adapt, exportTo, merge, openExport } from './portable'
 import { Store, writeSafely } from './store'
@@ -31,6 +32,8 @@ export class Daemon {
   runtime = new Map<string, Runtime>()
   gitInfo = new Map<string, GitInfo>()
   archive: Archive
+  /** Closed tabs, kept until the deletion period you chose runs out. */
+  closedTabs: ClosedTabs
   private screens: string
   private screenAt = new Map<string, number>()
   private lastSweep = 0
@@ -48,6 +51,9 @@ export class Daemon {
     this.now = o.now ?? Date.now
     this.store = new Store(o.dataDir, { mirror: o.mirrorDir, version: o.version, onHealth: (h) => this.emit('health', h) })
     this.archive = new Archive(join(o.dataDir, 'conversations'))
+    this.closedTabs = new ClosedTabs(o.dataDir)
+    // Earlier versions kept closed tabs inside the main state; they move to the archive once.
+    if (this.store.state.closed.length) { this.closedTabs.add(this.store.state.closed); this.closedTabs.save(); this.store.state.closed = []; this.store.save() }
     this.screens = join(o.dataDir, 'screens')
     this.binDir = join(o.dataDir, 'bin')
     // Once only, so labels you delete stay deleted.
@@ -70,7 +76,8 @@ export class Daemon {
     await new Promise<void>((r, j) => { this.server.once('error', j); this.server.listen(p, r) })
     chmodSync(p, 0o600)
     this.restore()
-    this.timers.push(setInterval(() => this.pollGit(), 5000), setInterval(() => this.tick(), 5000), setInterval(() => this.saveScreens(), 60_000), setInterval(() => this.keepConversations(), 600_000))
+    this.purge()
+    this.timers.push(setInterval(() => this.purge(), 3_600_000), setInterval(() => this.pollGit(), 5000), setInterval(() => this.tick(), 5000), setInterval(() => this.saveScreens(), 60_000), setInterval(() => this.keepConversations(), 600_000))
     setTimeout(() => this.keepConversations(), 3000).unref()
   }
 
@@ -93,7 +100,7 @@ export class Daemon {
     const used = new Set(this.store.state.tabs.flatMap((t) => leaves(t.root).map((l) => l.terminalId)))
     for (const id of Object.keys(this.store.state.terminals)) if (!used.has(id)) delete this.store.state.terminals[id]
     // Screens are kept for open tabs and for closed ones that can still be reopened.
-    const wanted = new Set([...used, ...this.store.state.closed.flatMap((c) => Object.keys(c.terminals))])
+    const wanted = new Set([...used, ...this.closedTabs.items.flatMap((c) => Object.keys(c.terminals))])
     if (existsSync(this.screens)) for (const f of readdirSync(this.screens)) if (!wanted.has(f.replace(/\.ans$/, ''))) rmSync(join(this.screens, f), { force: true })
     let i = 0
     for (const id of used) {
@@ -306,12 +313,41 @@ export class Daemon {
       const sp = st.spaces.find((s) => s.id === t.spaceId), g = st.groups.find((x) => x.id === t.groupId)
       const terminals: Record<string, TerminalMeta> = {}
       for (const l of leaves(t.root)) { const m = st.terminals[l.terminalId]; if (m) terminals[l.terminalId] = structuredClone(m) }
-      st.closed.unshift({ id: uid(), at: this.now(), spacePath: sp?.path ?? Object.values(terminals)[0]?.cwd ?? homedir(), spaceName: sp?.name ?? null, spaceColor: sp?.color ?? 'slate', groupName: g?.name ?? null, groupColor: g?.color ?? null, tab: structuredClone({ ...t, queue: [], settled: false }), terminals })
+      const c: ClosedTab = { id: uid(), at: this.now(), spacePath: sp?.path ?? Object.values(terminals)[0]?.cwd ?? homedir(), spaceName: sp?.name ?? null, spaceColor: sp?.color ?? 'gray', groupName: g?.name ?? null, groupColor: g?.color ?? null, tab: structuredClone({ ...t, queue: [], settled: false, unread: false }), terminals }
+      // The last lines on screen, so the archive can show what each terminal was doing.
+      for (const id of Object.keys(terminals)) { const term = this.terms.get(id); if (term) try { this.closedTabs.writeText(c.id, id, term.text(400)) } catch (e) { console.error('archive text', e) } }
+      this.closedTabs.add([c])
     }
-    st.closed = st.closed.slice(0, 100)
+    if (tabs.length) this.archived()
+  }
+  private archived() {
+    try { this.closedTabs.save() } catch (e) { console.error('archive save failed', e); this.store.health.notes.push(`Closed tabs could not be saved to the archive: ${(e as Error).message}`); this.emit('health', this.store.health) }
+    this.emit('closed', { count: this.closedTabs.items.length })
+  }
+  /** Deletes closed tabs for good, with their saved output and the conversation copies only they used. */
+  private forget(ids: string[]) {
+    const gone = this.closedTabs.take(ids)
+    if (!gone.length) return
+    const st = this.store.state, rest = [...Object.values(st.terminals), ...this.closedTabs.items.flatMap((c) => Object.values(c.terminals))]
+    const keepTerms = new Set([...Object.keys(st.terminals), ...this.closedTabs.items.flatMap((c) => Object.keys(c.terminals))])
+    const keepSessions = new Set(rest.flatMap((m) => [m.sessionId, ...m.past.map((p) => p.id)]).filter(Boolean))
+    for (const c of gone) {
+      try { this.closedTabs.dropText(c.id) } catch (e) { console.error('archive text', e) }
+      for (const m of Object.values(c.terminals)) {
+        if (!keepTerms.has(m.id) && /^[A-Za-z0-9]+$/.test(m.id)) rmSync(join(this.screens, `${m.id}.ans`), { force: true })
+        for (const sid of [m.sessionId, ...m.past.map((p) => p.id)]) if (sid && !keepSessions.has(sid)) try { this.archive.remove(sid) } catch (e) { console.error('conversation delete', e) }
+      }
+    }
+    this.archived()
+  }
+  /** Closed tabs older than the deletion period are deleted for good. */
+  private purge() {
+    const cutoff = this.now() - this.store.state.settings.keepClosedDays * DAY
+    const old = this.closedTabs.items.filter((c) => c.at < cutoff).map((c) => c.id)
+    if (old.length) this.forget(old)
   }
   private reopen(id?: string): { tabId: string } {
-    const st = this.store.state, c = id ? st.closed.find((x) => x.id === id) : st.closed[0]
+    const st = this.store.state, c = id ? this.closedTabs.get(id) : this.closedTabs.items[0]
     if (!c) throw new Error('Nothing to reopen')
     let sp = st.spaces.find((s) => s.path === c.spacePath)
     if (!sp) { sp = SpaceSchema.parse({ id: uid(), path: c.spacePath, name: c.spaceName, color: c.spaceColor }); st.spaces.push(sp) }
@@ -329,7 +365,9 @@ export class Daemon {
     }
     const tab: Tab = { ...structuredClone(c.tab), id: st.tabs.some((t) => t.id === c.tab.id) ? uid() : c.tab.id, spaceId: sp.id, groupId: g?.id ?? null, root: pane(c.tab.root) }
     st.tabs.push(tab)
-    st.closed = st.closed.filter((x) => x !== c)
+    this.closedTabs.take([c.id])
+    try { this.closedTabs.dropText(c.id) } catch { /* only a preview */ }
+    this.archived()
     normalize(st)
     for (const m of metas) this.spawn(m)
     this.saved()
@@ -340,6 +378,8 @@ export class Daemon {
     const st = this.store.state, keepIds = new Set(next.tabs.flatMap((t) => leaves(t.root).map((l) => l.terminalId)))
     for (const id of [...this.terms.keys()]) if (!keepIds.has(id)) this.kill(id)
     next.deviceId = st.deviceId; next.savedBy = st.savedBy
+    // Closed tabs in a backup or import join the archive; nothing already there is lost.
+    if (next.closed.length) { this.closedTabs.add(next.closed); next.closed = []; this.archived() }
     for (const k of Object.keys(st)) delete (st as Record<string, unknown>)[k]
     Object.assign(st, next)
     for (const id of Object.keys(st.terminals)) if (!keepIds.has(id)) delete st.terminals[id]
@@ -498,7 +538,7 @@ export class Daemon {
   /* ---------- api ---------- */
   private api: { [M in Method]: (p: Params<M>, c: Client) => unknown } = {
     hello: (p, c) => { c.role = p.role; if (p.role === 'app') void this.pollGit(); return { protocol: PROTOCOL, version: this.o.version ?? '0', pid: process.pid } },
-    snapshot: () => ({ state: this.store.state, runtime: Object.fromEntries(this.runtime), git: Object.fromEntries(this.gitInfo), health: this.store.health }),
+    snapshot: () => ({ state: this.store.state, runtime: Object.fromEntries(this.runtime), git: Object.fromEntries(this.gitInfo), health: this.store.health, closed: this.closedTabs.items.length }),
     op: ({ ops }) => {
       // Validate on a copy so a bad batch leaves nothing half-applied.
       const draft = structuredClone(this.store.state)
@@ -511,6 +551,7 @@ export class Daemon {
       // Terminals hold a reference to their metadata; keep both in step.
       for (const id of live) { const t = this.terms.get(id); if (t) Object.assign(t.meta, draft.terminals[id]), (this.store.state.terminals[id] = t.meta) }
       this.saved()
+      if (ops.some((o) => o.op === 'settings' && 'keepClosedDays' in o.patch)) this.purge()
       for (const o of ops) if (o.op === 'tab.queue') { const t = draft.tabs.find((x) => x.id === o.id); if (t) for (const l of leaves(t.root)) this.drain(l.terminalId) }
       return null
     },
@@ -608,9 +649,23 @@ export class Daemon {
     },
     sessions: ({ cwd }) => listSessions(cwd, 60, this.archive.list().filter((m) => !cwd || m.cwd === cwd).map((m) => ({ file: this.archive.file(m.id), id: m.id, cwd: m.cwd, mtime: m.mtime || m.savedAt }))),
     'tab.reopen': ({ id }) => this.reopen(id),
+    'closed.list': () => this.closedTabs.items,
+    'closed.read': ({ id }) => {
+      const c = this.closedTabs.get(id)
+      if (!c) throw new Error('That tab is no longer in the archive.')
+      return {
+        panes: leaves(c.tab.root).map((l) => c.terminals[l.terminalId]).filter((m) => !!m).map((m) => {
+          const sid = m.sessionId ?? m.past[m.past.length - 1]?.id ?? null
+          const file = sid && SESSION.test(sid) ? findConversation(sid, m.cwd, this.archive.has(sid) ? this.archive.file(sid) : null) : null
+          return { terminalId: m.id, name: m.name, kind: m.kind, cwd: m.cwd, sessionId: sid, output: this.closedTabs.readText(c.id, m.id), messages: file ? readConversation(file) : [] }
+        })
+      }
+    },
+    'closed.delete': ({ ids }) => { this.forget(ids); return null },
+    seen: ({ ids }) => { for (const id of ids) this.seen(id); return null },
     'data.info': () => {
       const a = this.archive.list()
-      return { dir: this.o.dataDir, mirror: this.o.mirrorDir ?? null, health: this.store.health, counts: countsOf(this.store.state), backups: this.store.list(), conversations: { count: a.length, bytes: a.reduce((n, m) => n + m.size, 0) }, extraError: this.store.extraError }
+      return { dir: this.o.dataDir, mirror: this.o.mirrorDir ?? null, health: this.store.health, counts: { ...countsOf(this.store.state), closed: this.closedTabs.items.length }, backups: this.store.list(), conversations: { count: a.length, bytes: a.reduce((n, m) => n + m.size, 0) }, extraError: this.store.extraError }
     },
     'data.backup': () => { this.store.flush(); this.keepConversations(); this.store.mirror(); return { id: this.store.keep('manual') } },
     'data.restore': ({ id }) => {
@@ -619,7 +674,7 @@ export class Daemon {
       this.replaceState(next)
       return { counts: countsOf(next) }
     },
-    'data.export': ({ file, conversations }) => { this.store.flush(); if (conversations) this.keepConversations(); return exportTo(expandHome(file), this.store.state, conversations ? this.archive : null, this.o.version ?? '') },
+    'data.export': ({ file, conversations }) => { this.store.flush(); if (conversations) this.keepConversations(); return exportTo(expandHome(file), { ...this.store.state, closed: this.closedTabs.items }, conversations ? this.archive : null, this.o.version ?? '') },
     'data.inspect': ({ file }) => openExport(expandHome(file), async (x) => x.info),
     'data.import': ({ file, mode }) => openExport(expandHome(file), async (x) => {
       this.store.flush(); this.saveScreens(); this.store.keep('before-import')

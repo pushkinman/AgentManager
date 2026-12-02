@@ -23,6 +23,7 @@ export const COMMANDS: Command[] = [
   { id: 'tab.new', title: 'New tab', key: 'Cmd+T', run: () => void newTab('shell') },
   { id: 'tab.new2', title: 'New tab (second shortcut)', key: 'Cmd+N', run: () => void newTab('shell') },
   { id: 'tab.reopen', title: 'Reopen closed tab', key: 'Cmd+Shift+T', run: () => void guard(call('tab.reopen', {})).then((r) => r && goTab(r.tabId)) },
+  { id: 'archive', title: 'Archive: closed tabs…', key: 'Cmd+Shift+A', run: () => set({ overlay: { kind: 'archive' } }) },
   { id: 'tab.claude', title: 'New tab running Claude', key: 'Cmd+Alt+T', run: () => void newTab('claude') },
   { id: 'compose', title: 'Start Claude with a prompt and options…', key: 'Cmd+Shift+N', run: () => ui().spaceId ? compose() : void openSpace() },
   { id: 'resume', title: 'Resume a past Claude session…', key: 'Cmd+Shift+R', run: () => set({ overlay: { kind: 'resume' } }) },

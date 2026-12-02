@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import type { DataInfo, ExportRow } from '@shared/protocol'
 import type { Counts } from '@shared/state'
 import { call } from '../api'
-import { fail, goTab, guard, op, set, toast, useUI } from '../stores/store'
+import { fail, guard, op, set, toast, useUI } from '../stores/store'
+import { AskBar, KeepFor, useClosed, type Ask } from './Archive'
 import { dur, StatusIcon, Toggle, useNow } from './bits'
 
 const many = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -12,7 +13,7 @@ const WHY: Record<string, string> = { auto: 'Automatic', upgrade: 'Before an upd
 
 export function Data() {
   const s = useUI(), st = s.state.settings, [d, setD] = useState<DataInfo | null>(null), [err, setErr] = useState(''), [conv, setConv] = useState(true), [busy, setBusy] = useState('')
-  const now = useNow(true, 2000)
+  const now = useNow(true, 2000), closed = useClosed(), [ask, setAsk] = useState<Ask | null>(null)
   const load = () => call('data.info', {}).then((x) => { setD(x); setErr('') }, (e) => setErr(/Unknown method/.test(e.message) ? 'The background service is from an older version. Restart it in Updates to use this.' : e.message))
   useEffect(() => { void load() }, [s.health?.savedAt])
   const run = async (what: string, f: () => Promise<unknown>) => { setBusy(what); try { await f() } catch (e) { fail(e) } finally { setBusy(''); void load() } }
@@ -52,6 +53,10 @@ export function Data() {
       <Toggle on={st.archive} label="Keep copies of Claude conversations" onChange={(archive) => void op({ op: 'settings', patch: { archive } })}>Claude Code deletes its own after 30 days by default. Copies stay on this Mac and are put back when you resume one.</Toggle>
       <Toggle on={st.restoreScreens} label="Bring back terminal output" onChange={(restoreScreens) => void op({ op: 'settings', patch: { restoreScreens } })}>After a restart, earlier output shows above the new prompt. It is stored in a private file on this Mac.</Toggle>
     </div>
-    {s.state.closed.length > 0 && <div className="box"><div className="srow"><span>Recently closed tabs<small>Name, color, labels, note, folder and conversation come back.</small></span></div><div className="bk" role="list" aria-label="Closed tabs">{s.state.closed.map((c) => <div key={c.id} role="listitem" className="srow"><span>{c.tab.name ?? Object.values(c.terminals)[0]?.name ?? c.spacePath.split('/').pop()}<small>{c.spaceName ?? c.spacePath.split('/').pop()} · {dur(now - c.at)} ago</small></span><button onClick={() => void guard(call('tab.reopen', { id: c.id })).then((r) => { if (r) { goTab(r.tabId); set({ overlay: null }) } })}>Reopen</button></div>)}</div></div>}
+    <div className="box">
+      <div className="srow"><span>Archive<small>{s.closedCount ? `${many(s.closedCount, 'closed tab')}, with name, labels, note, folder and conversation.` : 'Tabs you close are kept here and can be restored.'}</small></span><button onClick={() => set({ overlay: { kind: 'archive' } })}>Open archive</button></div>
+      <div className="srow"><span>Delete closed tabs for good after</span><KeepFor items={closed.items} ask={setAsk} /></div>
+      {ask && <AskBar ask={ask} done={() => setAsk(null)} />}
+    </div>
   </>
 }

@@ -38,7 +38,12 @@ const P: Record<string, ReactNode> = {
   palette: <><path d="M8 2.2a5.8 5.8 0 1 0 0 11.6c1.2 0 1.5-.8 1.1-1.6-.5-1.1.2-2 1.4-2h1.2c1.3 0 2.1-.9 2.1-2.4C13.8 4.6 11.2 2.2 8 2.2z" /><circle cx="5.4" cy="7" r=".7" fill="currentColor" /><circle cx="8.4" cy="5" r=".7" fill="currentColor" /></>,
   keyboard: <><rect x="1.8" y="4" width="12.4" height="8" rx="1.8" /><path d="M4.4 6.8h.1M7 6.8h.1M9.6 6.8h.1M11.8 6.8h.1M5.4 9.4h5.2" /></>,
   server: <><rect x="2.4" y="2.8" width="11.2" height="4.4" rx="1.4" /><rect x="2.4" y="8.8" width="11.2" height="4.4" rx="1.4" /><path d="M5 5h.1M5 11h.1" /></>,
-  trash: <path d="M3 4.4h10M6.4 4.4V2.8h3.2v1.6M4.4 4.4l.6 8.8h6l.6-8.8" />
+  trash: <path d="M3 4.4h10M6.4 4.4V2.8h3.2v1.6M4.4 4.4l.6 8.8h6l.6-8.8" />,
+  unread: <circle cx="8" cy="8" r="3.4" fill="currentColor" />,
+  read: <circle cx="8" cy="8" r="3.4" />,
+  archive: <><rect x="2" y="2.8" width="12" height="3.6" rx="1.1" /><path d="M3.2 6.4v5.4a1.4 1.4 0 0 0 1.4 1.4h6.8a1.4 1.4 0 0 0 1.4-1.4V6.4M6.4 9.2h3.2" /></>,
+  restore: <path d="M3.4 6.4h6.2a3.2 3.2 0 0 1 0 6.4H6.2M5.8 4 3.4 6.4l2.4 2.4" />,
+  info: <><circle cx="8" cy="8" r="5.8" /><path d="M8 7.2v4M8 4.8h.01" /></>
 }
 export function Icon({ n, size = 16 }: { n: string; size?: number }) {
   return <svg className="ic" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{P[n]}</svg>

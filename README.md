@@ -85,6 +85,7 @@ Everything else is in the palette: **⇧⌘P**.
 - The reason is right there, such as "wants to use Bash: npm test"
 - macOS notifications, in-app messages and sounds, each switchable per event; a count in the Dock and menu bar
 - No alert for the tab you are already looking at; mute a tab, set quiet hours, skip short turns, or be reminded
+- **Mark as unread** (right-click a tab) to come back to it later: it gets a dot and stays in the Inbox until you open it
 
 <table>
   <tr>
@@ -99,10 +100,11 @@ Everything else is in the palette: **⇧⌘P**.
 
 ### Name, group, pin and annotate
 
-<img src="docs/media/edit.gif" alt="Double-clicking a tab renames it starting from its current name; the edit card then adds a note, a color and a label" width="100%">
+<img src="docs/media/edit.gif" alt="Double-clicking a tab opens its edit card: the name is extended, then a note, a color and a label are added" width="100%">
 
-- **Rename:** double-click a tab. The box starts with the current name. Enter saves, Esc cancels, empty brings back the automatic title
-- **Edit card (⌘E):** name, color, emoji, labels, group, pin, alerts, and a note that saves as you type and has its own line under the tab
+- **Right-click** a tab for its menu, **double-click** it for its edit card
+- **Rename:** right-click a tab and choose Rename, or press F2. The box starts with the current name. Enter saves, Esc cancels, empty brings back the automatic title
+- **Edit card (double-click a tab, or ⌘E):** name, color, emoji, labels, group, pin, alerts, and a note that saves as you type and has its own line under the tab
 - **Groups:** select tabs and press ⌘G, or drop one tab on another. They have a name, a color and a combined status, and collapse. A tab can keep its own color inside a group
 - **Pins:** keep tabs or whole groups in front
 - Tabs in the sidebar or along the top, arranged by space, by label or by urgency
@@ -163,6 +165,7 @@ AgentManager never answers a permission question for you. The queue, broadcast a
 
 - Quit the app and agents keep running. After a reboot, tabs return and Claude conversations resume
 - **⇧⌘T** reopens a closed tab with its name, group, labels and note
+- **Archive** (⇧⌘A): every closed tab, searchable, with its labels, note, folder and conversation or last output. Restore any of them, or delete them for good. They are deleted automatically after a year, or after the period you choose: a day, a week, a month, 3 or 6 months, or your own
 - Every change is written, read back and verified; automatic backups are kept for a year, with a second copy elsewhere
 - Claude Code deletes old conversations after 30 days by default. Copies are kept here and put back when you resume
 - Export everything to one file, and import it on another Mac
@@ -179,7 +182,7 @@ AgentManager never answers a permission question for you. The queue, broadcast a
 | Next agent that needs you · Inbox | ⌘J · ⌘I |
 | New tab · running Claude | ⌘T or ⌘N · ⌥⌘T |
 | Start Claude with options · Resume | ⇧⌘N · ⇧⌘R |
-| Close pane · Reopen closed tab | ⌘W · ⇧⌘T |
+| Close pane · Reopen closed tab · Archive | ⌘W · ⇧⌘T · ⇧⌘A |
 | Edit tab · Rename · Labels | ⌘E · F2 · ⌘L |
 | Pin · Group selected tabs | ⇧⌘K · ⌘G |
 | Queue a prompt · Snippets | ⇧⌘Return · ⇧⌘S |
