@@ -1,6 +1,6 @@
 import { leaves } from '@shared/tabOps'
 import { call } from '../api'
-import { compose, openNote, activeLeaf, activeTab, closePane, goSpace, goTab, guard, movePaneFocus, newTab, nextAttention, op, openSpace, set, stepTab, targets, toast, ui } from './store'
+import { compose, goHome, openNote, activeLeaf, activeTab, closePane, goSpace, goTab, guard, movePaneFocus, newTab, nextAttention, op, openSpace, set, stepTab, targets, toast, ui } from './store'
 
 export interface Command { id: string; title: string; key?: string; run: () => void }
 const split = (dir: 'row' | 'col') => {
@@ -18,6 +18,7 @@ export const fork = async (terminalId: string) => {
 
 export const COMMANDS: Command[] = [
   { id: 'palette', title: 'Command palette', key: 'Cmd+Shift+P', run: () => set({ overlay: { kind: 'palette' } }) },
+  { id: 'home', title: 'Home: all agents at a glance', key: 'Cmd+Shift+H', run: goHome },
   { id: 'attention', title: 'Go to next agent that needs you', key: 'Cmd+J', run: nextAttention },
   { id: 'inbox', title: 'Inbox: everything waiting for you', key: 'Cmd+I', run: () => set({ overlay: { kind: 'inbox' } }) },
   { id: 'tab.new', title: 'New tab', key: 'Cmd+T', run: () => void newTab('shell') },

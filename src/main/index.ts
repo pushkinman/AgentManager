@@ -278,7 +278,7 @@ function buildMenu() {
   const cmd = (label: string, id: string): MenuItemConstructorOptions => ({ label, click: () => { showWindow(); send('command', { id }) } })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'AgentManager', submenu: [{ role: 'about' }, { type: 'separator' }, cmd('Settings…', 'settings'), { label: 'Check for Updates…', click: () => { showWindow(); send('command', { id: 'updates' }) } }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { label: 'Quit (agents keep running)', accelerator: 'Cmd+Q', click: () => app.quit() }] },
-    { label: 'File', submenu: [cmd('New tab', 'tab.new'), cmd('New tab running Claude', 'tab.claude'), cmd('Reopen closed tab', 'tab.reopen'), cmd('Archive…', 'archive'), cmd('Start Claude with a prompt…', 'compose'), cmd('Open folder as space…', 'space.new'), { type: 'separator' }, cmd('Close pane', 'pane.close')] },
+    { label: 'File', submenu: [cmd('Home', 'home'), { type: 'separator' }, cmd('New tab', 'tab.new'), cmd('New tab running Claude', 'tab.claude'), cmd('Reopen closed tab', 'tab.reopen'), cmd('Archive…', 'archive'), cmd('Start Claude with a prompt…', 'compose'), cmd('Open folder as space…', 'space.new'), { type: 'separator' }, cmd('Close pane', 'pane.close')] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }, { label: 'Hide window', accelerator: 'Cmd+Shift+W', click: () => win?.hide() }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as MenuItemConstructorOptions])] }
   ]))

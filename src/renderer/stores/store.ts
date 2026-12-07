@@ -23,16 +23,20 @@ interface UI {
   sidebar: boolean; sidebarWidth: number; view: 'space' | 'urgency' | 'label'; tabPos: 'side' | 'top'; density: 'cozy' | 'compact'; glass: boolean; labelStyle: 'full' | 'icon' | 'text'; folded: string[]; compose: boolean; card: { tabId: string; ids?: string[]; x: number; y: number; note?: boolean } | null; update: UpdateInfo | null; health: Health | null; changes: boolean; find: string | null; labelFilter: string[]; focused: boolean; dark: boolean; flash: string | null
   /** How many closed tabs the archive holds, and a counter that moves whenever it changes. */
   closedCount: number; closedRev: number
+  /** The Home page is showing instead of a tab. */
+  home: boolean
+  /** Moves whenever an agent finishes, fails or needs you, so the Home page refreshes its timeline. */
+  activityRev: number
 }
 const KEY = 'am.ui'
 /** View choices are kept by the service with everything else. The browser copy only avoids a flash at startup. */
-const PREFS = ['spaceId', 'tabBySpace', 'sidebar', 'sidebarWidth', 'changes', 'view', 'tabPos', 'density', 'glass', 'labelStyle', 'folded'] as const
+const PREFS = ['spaceId', 'tabBySpace', 'sidebar', 'sidebarWidth', 'changes', 'view', 'tabPos', 'density', 'glass', 'labelStyle', 'folded', 'home'] as const
 const prefs = (s: UI) => Object.fromEntries(PREFS.map((k) => [k, s[k]]))
 const okPref: Record<(typeof PREFS)[number], (v: unknown) => boolean> = {
   spaceId: (v) => v === null || typeof v === 'string', tabBySpace: (v) => !!v && typeof v === 'object' && Object.values(v).every((x) => typeof x === 'string'),
   sidebar: (v) => typeof v === 'boolean', changes: (v) => typeof v === 'boolean', glass: (v) => typeof v === 'boolean', sidebarWidth: (v) => typeof v === 'number' && v >= 180 && v <= 600,
   view: (v) => ['space', 'urgency', 'label'].includes(v as string), tabPos: (v) => ['side', 'top'].includes(v as string), density: (v) => ['cozy', 'compact'].includes(v as string),
-  labelStyle: (v) => ['full', 'icon', 'text'].includes(v as string), folded: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
+  labelStyle: (v) => ['full', 'icon', 'text'].includes(v as string), home: (v) => typeof v === 'boolean', folded: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
 }
 const goodPrefs = (v: Record<string, unknown>): Partial<UI> => Object.fromEntries(PREFS.filter((k) => k in v && okPref[k](v[k])).map((k) => [k, v[k]]))
 const load = (): Partial<UI> => { try { return goodPrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { return {} } }
@@ -43,7 +47,7 @@ export const useUI = create<UI>(() => ({
   ready: false, up: false, state: emptyState(), runtime: {}, git: {}, spaceId: null, tabBySpace: {}, selected: [], editing: null,
   overlay: null, menu: null, toasts: [], sidebar: true, sidebarWidth: 276, changes: false, find: null, labelFilter: [],
   view: 'space', tabPos: 'side', density: 'cozy', glass: false, labelStyle: 'full', folded: [], compose: false, card: null, update: null, health: null,
-  focused: true, dark: matchMedia('(prefers-color-scheme: dark)').matches, flash: null, closedCount: 0, closedRev: 0, ...load()
+  focused: true, dark: matchMedia('(prefers-color-scheme: dark)').matches, flash: null, closedCount: 0, closedRev: 0, home: false, activityRev: 0, ...load()
 }))
 export const ui = useUI.getState
 export const set = useUI.setState
@@ -89,6 +93,9 @@ export const byUrgency = (a: AgentRow, b: AgentRow) => Number(b.pinned) - Number
 export const unreadTabs = (s: UI) => { const wait = new Set(needsAttention(s).map((a) => a.tab.id)); return s.state.tabs.filter((t) => t.unread && !wait.has(t.id)) }
 export const needsAttention = (s: UI) => agents(s).filter((a) => ['blocked', 'error', 'done'].includes(a.rt.status)).sort((a, b) => urgency(a.rt.status) - urgency(b.rt.status) || a.rt.since - b.rt.since)
 
+/** The background service is older than the app, after an update that left your agents running. */
+export const serviceBehind = (s: Pick<UI, 'update'>) => !!s.update?.service && s.update.service !== s.update.version
+
 /* ---------- actions ---------- */
 let n = 0
 export function toast(t: Omit<Toast, 'id'>, ms = 7000) {
@@ -111,7 +118,7 @@ export function goTab(id: string) {
   const t = ui().state.tabs.find((x) => x.id === id)
   pendingTab = t ? null : id
   if (!t) return
-  set((s) => ({ spaceId: t.spaceId, tabBySpace: { ...s.tabBySpace, [t.spaceId]: id }, selected: [], compose: false, folded: s.folded.filter((x) => x !== t.spaceId), labelFilter: s.labelFilter.length && !t.labelIds.some((l) => s.labelFilter.includes(l)) ? [] : s.labelFilter }))
+  set((s) => ({ spaceId: t.spaceId, tabBySpace: { ...s.tabBySpace, [t.spaceId]: id }, selected: [], compose: false, home: false, folded: s.folded.filter((x) => x !== t.spaceId), labelFilter: s.labelFilter.length && !t.labelIds.some((l) => s.labelFilter.includes(l)) ? [] : s.labelFilter }))
   if (t.settled) void op({ op: 'tab.update', ids: [id], patch: { settled: false } })
   focusTerminal()
   const g = ui().state.groups.find((x) => x.id === t.groupId)
@@ -143,11 +150,12 @@ export const markUnread = (ids: string[]) => void op({ op: 'tab.update', ids, pa
 export const pickTabs = (ids: string[]) => set((s) => ({ selected: ids.every((i) => s.selected.includes(i)) ? s.selected.filter((i) => !ids.includes(i)) : [...new Set([...s.selected, ...ids])] }))
 export const targets = (id: string) => { const sel = ui().selected; return sel.includes(id) ? sel : [id] }
 
+/** The folder a new tab opens in: always its space's own folder, wherever other tabs have moved to. */
+export const newTabFolder = (s: UI = ui()) => s.state.spaces.find((x) => x.id === s.spaceId)?.path ?? null
 export async function newTab(kind: 'shell' | 'claude', extra: Record<string, unknown> = {}) {
   const s = ui()
   if (!s.spaceId) return openSpace()
-  const leaf = activeLeaf(), cwd = leaf ? s.state.terminals[leaf.terminalId]?.cwd : undefined
-  const r = await guard(call('tab.create', { spaceId: s.spaceId, kind, cwd, groupId: activeTab()?.groupId ?? null, ...extra }))
+  const r = await guard(call('tab.create', { spaceId: s.spaceId, kind, groupId: s.home ? null : activeTab()?.groupId ?? null, ...extra }))
   if (r) goTab(r.tabId)
 }
 export async function openSpace(known?: string) {
@@ -161,6 +169,19 @@ export async function openSpace(known?: string) {
 export function closeTabs(ids: string[]) {
   const s = ui(), busy = s.state.tabs.filter((t) => ids.includes(t.id) && ['working', 'blocked'].includes(statusOf(t)))
   const go = () => { void guard(call('tab.close', { ids })); set({ selected: [] }) }
+  // Closing a group's last tab asks once whether the group goes too; a group you keep is never asked about again.
+  const emptied = s.state.groups.filter((g) => !g.keep && s.state.tabs.some((t) => t.groupId === g.id) && s.state.tabs.every((t) => t.groupId !== g.id || ids.includes(t.id)))
+  if (emptied.length) {
+    const one = emptied.length === 1, names = emptied.map((g) => `"${g.name}"`).join(', ')
+    const stops = busy.length ? ` ${busy.length === 1 ? 'An agent is' : `${busy.length} agents are`} still running and will be stopped.` : ''
+    // A service from before this version would drop the flag and the group with it.
+    const keep = () => serviceBehind(ui()) ? toast({ title: 'Restart the background service first', body: 'It is still on the previous version, which cannot keep empty groups. Nothing was closed.', kind: 'error' }, 9000)
+      : void op(...emptied.map((g) => ({ op: 'group.update' as const, id: g.id, patch: { keep: true } }))).then(go)
+    set({ overlay: { kind: 'choose', title: one ? `Delete the group ${names} too?` : `Delete ${emptied.length} groups too?`,
+      body: `${ids.length === 1 ? 'This is the last tab' : 'These are the last tabs'} in ${names}. Delete ${one ? 'the group' : 'them'} too, or keep ${one ? 'it' : 'them'} empty for new tabs? If you keep ${one ? 'it' : 'them'}, you won't be asked again: ${one ? 'it stays' : 'they stay'} until you delete ${one ? 'it' : 'them'} from the group menu.${stops}`,
+      options: [{ label: one ? 'Keep group' : 'Keep groups', run: keep }, { label: one ? 'Delete group' : 'Delete groups', danger: true, run: go }] } })
+    return
+  }
   if (!busy.length && ids.length === 1) return go()
   set({ overlay: { kind: 'confirm', title: ids.length > 1 ? `Close ${ids.length} tabs?` : `Close "${nameOf(busy[0]!)}"?`, body: busy.length ? `${busy.length === 1 ? 'An agent is' : `${busy.length} agents are`} still running and will be stopped.` : 'Programs running in these tabs will be stopped.', action: 'Close', run: go } })
 }
@@ -200,7 +221,7 @@ export function movePaneFocus(dir: 'left' | 'right' | 'up' | 'down') {
 /** A service left running by an older version sends state without newer fields. */
 function fill(st: State): State {
   const d = emptyState().settings, plain = plainColors(st.settings), paint = <T extends { color: string | null }>(x: T): T => (x.color ? { ...x, color: plain(x.color) } : x)
-  return { ...st, settings: { ...d, ...st.settings }, closed: st.closed ?? [], ui: st.ui ?? {}, labels: st.labels.map((l) => paint({ ...l, icon: l.icon ?? null, group: l.group ?? 'General' })), tabs: st.tabs.map(paint), groups: st.groups.map(paint), spaces: st.spaces.map(paint) }
+  return { ...st, settings: { ...d, ...st.settings }, closed: st.closed ?? [], ui: st.ui ?? {}, labels: st.labels.map((l) => paint({ ...l, icon: l.icon ?? null, group: l.group ?? 'General' })), tabs: st.tabs.map(paint), groups: st.groups.map((g) => paint({ ...g, keep: g.keep ?? false })), spaces: st.spaces.map(paint) }
 }
 export const termBus = new EventTarget()
 function applyBoot(d: any) {
@@ -226,6 +247,7 @@ export function start(run: (id: string) => void) {
       case 'command': run(d.id); break
       case 'health': set({ health: d }); break
       case 'closed': set((s) => ({ closedCount: d.count, closedRev: s.closedRev + 1 })); break
+      case 'activity': set((s) => ({ activityRev: s.activityRev + 1 })); break
       case 'update': set({ update: d }); break
       case 'window': set({ focused: d.focused }); break
       case 'dark': set({ dark: d }); break
@@ -237,7 +259,8 @@ export function start(run: (id: string) => void) {
   let last: string | null | undefined
   const report = () => {
     const o = ui().overlay
-    const id = o?.kind === 'peek' ? o.terminalId : o || ui().compose ? null : activeLeaf()?.terminalId ?? null
+    // On the Home page nothing counts as watched, so every agent that finishes tells you.
+    const id = o?.kind === 'peek' ? o.terminalId : o || ui().compose || ui().home ? null : activeLeaf()?.terminalId ?? null
     if (id !== last) { last = id; void window.am.viewing(id) }
   }
   useUI.subscribe(report)
@@ -245,7 +268,7 @@ export function start(run: (id: string) => void) {
   let shown: string | null | undefined
   useUI.subscribe((s) => {
     if (!s.ready) return
-    const t = activeTab(s), id = t?.id ?? null
+    const t = s.home ? null : activeTab(s), id = t?.id ?? null
     if (id === shown) return
     const first = shown === undefined
     shown = id
@@ -254,8 +277,9 @@ export function start(run: (id: string) => void) {
 }
 
 /* ---------- view helpers ---------- */
-export const compose = (spaceId?: string) => set((s) => ({ compose: true, overlay: null, card: null, spaceId: spaceId ?? s.spaceId }))
-export const goSpace = (id: string) => { set((s) => ({ spaceId: id, selected: [], compose: false, folded: s.folded.filter((x) => x !== id) })); focusTerminal() }
+export const goHome = () => set({ home: true, compose: false, overlay: null, card: null, selected: [], find: null })
+export const compose = (spaceId?: string) => set((s) => ({ compose: true, home: false, overlay: null, card: null, spaceId: spaceId ?? s.spaceId }))
+export const goSpace = (id: string) => { set((s) => ({ spaceId: id, selected: [], compose: false, home: false, folded: s.folded.filter((x) => x !== id) })); focusTerminal() }
 export const foldSpace = (id: string) => set((s) => ({ folded: s.folded.includes(id) ? s.folded.filter((x) => x !== id) : [...s.folded, id] }))
 export const openCard = (tabId: string, at: DOMRect | { right: number; top: number }, note = false) => set({ card: { tabId, ids: note ? [tabId] : targets(tabId), x: at.right + 8, y: at.top, note }, menu: null })
 export const openNote = (tabId: string) => { const r = document.querySelector(`[data-tab="${tabId}"]`)?.getBoundingClientRect(); openCard(tabId, r ?? { right: 300, top: 60 }, true) }

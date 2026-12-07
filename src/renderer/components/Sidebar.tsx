@@ -4,7 +4,7 @@ import { rollup, urgency } from '@shared/status'
 import { leaves, spaceName } from '@shared/tabOps'
 import { call } from '../api'
 import { keyOf, COMMANDS, pretty } from '../stores/commands'
-import { agents, compose, foldSpace, goSpace, goTab, goTerminal, guard, leadPane, nameOf, needsAttention, unreadTabs, newTab, op, openSpace, reasonOf, set, spaceLabel, statusOf, ui, useUI, type MenuItem } from '../stores/store'
+import { agents, compose, foldSpace, goHome, goSpace, newTabFolder, goTab, goTerminal, guard, leadPane, nameOf, needsAttention, unreadTabs, newTab, op, openSpace, reasonOf, set, spaceLabel, statusOf, ui, useUI, type MenuItem } from '../stores/store'
 import { hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, useNow } from './bits'
 import { Icon, IconButton, Kbd } from './icons'
@@ -12,6 +12,7 @@ import { labelTitle, Mark } from './marks'
 import { SelectionBar } from './SelectionBar'
 import { MIME_GROUP, MIME_TAB, TabItem, TabList, type Drop } from './TabItem'
 
+export const tilde = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
 export const keyFor = (id: string) => { const c = COMMANDS.find((x) => x.id === id); return c ? pretty(keyOf(c)) : '' }
 
 const newIn = (sp: Space) => { goSpace(sp.id); void newTab('shell', { cwd: sp.path, groupId: null }) }
@@ -58,6 +59,7 @@ function SpaceSection({ sp, i, dropAt, setDropAt }: { sp: Space; i: number; drop
   const s = useUI(), g = s.git[sp.id], top = s.tabPos === 'top'
   const all = s.state.tabs.filter((t) => t.spaceId === sp.id)
   const tabs = all.filter((t) => !t.settled && (!s.labelFilter.length || s.labelFilter.some((l) => t.labelIds.includes(l))))
+  const kept = s.state.groups.filter((x) => x.spaceId === sp.id && !all.some((t) => t.groupId === x.id))
   const away = all.filter((t) => t.settled), shut = top || s.folded.includes(sp.id), status = rollup(all.map((t) => statusOf(t, s.runtime)))
   return (
     <section className={`sec ${sp.parentSpaceId ? 'child' : ''}`}>
@@ -76,12 +78,12 @@ function SpaceSection({ sp, i, dropAt, setDropAt }: { sp: Space; i: number; drop
         {!!g?.dirty && <span className="dirty" title={`${g.dirty} changed files`}>{g.dirty}</span>}
         {shut && status !== 'none' && <StatusIcon s={status} size={12} />}
         <span className="sacts">
-          <button className="ib sm" aria-label={`New tab in ${spaceName(sp)}`} onClick={(e) => { e.stopPropagation(); newIn(sp) }} onContextMenu={(e) => openMenu(e, spaceMenu(sp).slice(0, 4))}><Icon n="plus" size={14} /></button>
+          <button className="ib sm" aria-label={`New tab in ${spaceName(sp)}`} title={`New tab in ${tilde(sp.path)}`} onClick={(e) => { e.stopPropagation(); newIn(sp) }} onContextMenu={(e) => openMenu(e, spaceMenu(sp).slice(0, 4))}><Icon n="plus" size={14} /></button>
           {!top && <button className={`ib sm twist ${shut ? '' : 'open'}`} aria-label={shut ? `Expand ${spaceName(sp)}` : `Collapse ${spaceName(sp)}`} onClick={(e) => { e.stopPropagation(); foldSpace(sp.id) }}><Icon n="chevron" size={12} /></button>}
         </span>
       </div>
       {!shut && <div className="tabs" role="tablist" aria-label={`Tabs in ${spaceName(sp)}`}>
-        <TabList tabs={tabs} />
+        <TabList tabs={tabs} empty={kept} />
         {away.length > 0 && <button className="ghost" onClick={(e) => openMenu(e, away.map((t): MenuItem => ({ label: nameOf(t), icon: 'away', run: () => goTab(t.id) })))}><Icon n="away" size={13} />{away.length} put away</button>}
       </div>}
     </section>
@@ -107,7 +109,8 @@ export function Sidebar() {
     <aside className="sidebar" style={{ width: s.sidebarWidth }}>
       <div className="stop"><span className="spring" /><IconButton n="sidebar" label="Hide sidebar" hint={keyFor('sidebar')} onClick={() => set({ sidebar: false })} /></div>
       <button className="searchbar" onClick={() => set({ overlay: { kind: 'palette' } })}><Icon n="search" size={14} /><span>Search or run a command</span><Kbd k={keyFor('palette')} /></button>
-      <button className="newtask" onClick={() => void newTab('shell')} onContextMenu={(e) => openMenu(e, newMenu())}><Icon n="plus" size={15} /><span>New tab</span><Kbd k={keyFor('tab.new')} /></button>
+      <button className={`homebtn ${s.home ? 'on' : ''}`} aria-current={s.home ? 'page' : undefined} onClick={goHome}><Icon n="home" size={15} /><span>Home</span>{wait > 0 && <span className="count">{wait}</span>}<Kbd k={keyFor('home')} /></button>
+      <button className="newtask" title={newTabFolder(s) ? `Opens in ${tilde(newTabFolder(s)!)}` : undefined} onClick={() => void newTab('shell')} onContextMenu={(e) => openMenu(e, newMenu())}><Icon n="plus" size={15} /><span>New tab</span><Kbd k={keyFor('tab.new')} /></button>
       <Waiting />
       <div className="lhead">
         <span>{{ space: 'Spaces', urgency: 'By urgency', label: 'By label' }[s.view]}</span><span className="spring" />

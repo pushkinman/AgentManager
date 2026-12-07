@@ -4,7 +4,7 @@ import { rollup } from '@shared/status'
 import { leaves, spaceName } from '@shared/tabOps'
 import { call } from '../api'
 import { fork, groupTabs } from '../stores/commands'
-import { activeTab, clickedTab, closeTabs, goTab, guard, isUnread, leadPane, markRead, markUnread, nameOf, op, openCard, pickTabs, reasonOf, set, spaceLabel, statusOf, targets, ui, useUI, type MenuItem } from '../stores/store'
+import { activeTab, clickedTab, closeTabs, goSpace, goTab, guard, newTab, isUnread, leadPane, markRead, markUnread, nameOf, op, openCard, pickTabs, reasonOf, set, spaceLabel, statusOf, targets, ui, useUI, type MenuItem } from '../stores/store'
 import { fill, hex } from '../themes/colors'
 import { dur, InlineRename, openMenu, StatusIcon, statusWord, useNow } from './bits'
 import { Icon } from './icons'
@@ -42,24 +42,32 @@ export function tabMenu(t: Tab): MenuItem[] {
     { label: many ? `Close ${ids.length} tabs` : 'Close', danger: true, run: () => closeTabs(ids) }
   ]
 }
+const newInGroup = (g: Group, kind: 'shell' | 'claude') => { goSpace(g.spaceId); void newTab(kind, { spaceId: g.spaceId, groupId: g.id }) }
 function groupMenu(g: Group): MenuItem[] {
   const s = ui(), mine = s.state.tabs.filter((t) => t.groupId === g.id).map((t) => t.id)
+  const del = () => void op({ op: 'group.ungroup', id: g.id })
   return [
-    { label: mine.length === 1 ? 'Select its tab' : `Select its ${mine.length} tabs`, run: () => pickTabs(mine) },
+    { label: 'New tab in group', icon: 'terminal', run: () => newInGroup(g, 'shell') },
+    { label: 'New Claude tab in group', icon: 'spark', run: () => newInGroup(g, 'claude') },
+    {},
+    ...(mine.length ? [{ label: mine.length === 1 ? 'Select its tab' : `Select its ${mine.length} tabs`, run: () => pickTabs(mine) }] : []),
     { label: 'Rename group', run: () => set({ editing: `group:${g.id}` }) },
     { label: g.pinned ? 'Unpin group' : 'Pin group', run: () => void op({ op: 'group.update', id: g.id, patch: { pinned: !g.pinned } }) },
     { label: g.collapsed ? 'Expand' : 'Collapse', run: () => void op({ op: 'group.update', id: g.id, patch: { collapsed: !g.collapsed } }) },
     {}, { swatches: true, current: g.color, onColor: (c) => void op({ op: 'group.update', id: g.id, patch: { color: c ?? 'gray' } }) }, {},
     ...(s.state.spaces.length > 1 ? [{ label: 'Move to space', sub: s.state.spaces.filter((x) => x.id !== g.spaceId).map((x): MenuItem => ({ label: spaceName(x), run: () => void op({ op: 'group.space', id: g.id, spaceId: x.id }) })) }] : []),
-    { label: 'Send a prompt to the group…', run: () => set({ overlay: { kind: 'broadcast', tabIds: mine } }) },
-    { label: 'Ungroup', run: () => void op({ op: 'group.ungroup', id: g.id }) },
-    { label: `Close ${mine.length} tab${mine.length === 1 ? '' : 's'}`, danger: true, run: () => set({ overlay: { kind: 'confirm', title: `Close group "${g.name}"?`, body: `${mine.length} tab${mine.length === 1 ? '' : 's'} and everything running in them will be stopped.`, action: 'Close group', run: () => void guard(call('tab.close', { ids: mine })) } }) }
+    ...(mine.length ? [
+      { label: 'Send a prompt to the group…', run: () => set({ overlay: { kind: 'broadcast', tabIds: mine } }) },
+      { label: 'Ungroup', run: del },
+      { label: 'Keep when empty', checked: g.keep, run: () => void op({ op: 'group.update', id: g.id, patch: { keep: !g.keep } }) },
+      { label: `Close group and its ${mine.length === 1 ? 'tab' : `${mine.length} tabs`}`, danger: true, run: () => set({ overlay: { kind: 'confirm', title: `Close group "${g.name}"?`, body: `The group is deleted, and ${mine.length} tab${mine.length === 1 ? '' : 's'} and everything running in them will be stopped.`, action: 'Close group', run: () => void guard(call('tab.close', { ids: mine })).then(del) } }) }
+    ] : [{ label: 'Delete group', danger: true, run: del }])
   ]
 }
 
 /** One tab, drawn as a row in the sidebar or a chip in the top strip. */
 export function TabItem({ t, group, drop, setDrop, strip, showSpace }: { t: Tab; group: Group | null; drop: Drop; setDrop: (d: Drop) => void; strip?: boolean; showSpace?: boolean }) {
-  const s = useUI(), on = !s.compose && s.spaceId === t.spaceId && activeTab(s)?.id === t.id, sel = s.selected.includes(t.id)
+  const s = useUI(), on = !s.compose && !s.home && s.spaceId === t.spaceId && activeTab(s)?.id === t.id, sel = s.selected.includes(t.id)
   const status = statusOf(t, s.runtime), name = nameOf(t, s), lead = leadPane(t, s.runtime), reason = reasonOf(lead)
   const timed = leaves(t.root).map((l) => s.runtime[l.terminalId]).find((r) => r?.turnStartedAt)
   const now = useNow(!!timed), ref = useRef<HTMLDivElement>(null)
@@ -152,7 +160,7 @@ export function GroupHead({ g, tabs, strip }: { g: Group; tabs: Tab[]; strip?: b
   const all = tabs.length > 0 && tabs.every((t) => s.selected.includes(t.id)), pick = () => pickTabs(tabs.map((t) => t.id))
   return (
     <div className={`gchip ${strip ? 'chip' : 'line'} ${over ? 'over' : ''} ${all ? 'picked' : ''}`} data-group={g.id} style={{ ['--gc' as string]: hex(g.color) }} draggable={s.editing !== `group:${g.id}`} role="button" tabIndex={0} aria-expanded={!g.collapsed}
-      title={`${g.name}: ${tabs.length} tabs, ${statusWord(status)}\n⌘-click selects them all`} onClick={(e) => { if (e.metaKey) pick(); else if (e.detail < 2) { was.current = g.collapsed; toggle() } }} onDoubleClick={(e) => { if (e.metaKey) return; fold(was.current); set({ editing: `group:${g.id}` }) }}
+      title={tabs.length ? `${g.name}: ${tabs.length} tabs, ${statusWord(status)}\n⌘-click selects them all` : `${g.name}: no tabs. Drag tabs here, or right-click for a new tab in it.`} onClick={(e) => { if (e.metaKey) pick(); else if (e.detail < 2) { was.current = g.collapsed; toggle() } }} onDoubleClick={(e) => { if (e.metaKey) return; fold(was.current); set({ editing: `group:${g.id}` }) }}
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle() } }}
       onContextMenu={(e) => openMenu(e, groupMenu(g))}
       onDragStart={(e) => { e.dataTransfer.setData(MIME_GROUP, g.id); e.dataTransfer.effectAllowed = 'move' }}
@@ -167,8 +175,8 @@ export function GroupHead({ g, tabs, strip }: { g: Group; tabs: Tab[]; strip?: b
   )
 }
 
-/** Tabs in order, with each group drawn as one unit. */
-export function TabList({ tabs, strip }: { tabs: Tab[]; strip?: boolean }) {
+/** Tabs in order, with each group drawn as one unit. Groups you kept with no tabs come last. */
+export function TabList({ tabs, strip, empty = [] }: { tabs: Tab[]; strip?: boolean; empty?: Group[] }) {
   const groups = useUI((s) => s.state.groups), [drop, setDrop] = useState<Drop>(null), done = new Set<string>()
   return <>{tabs.map((t) => {
     const g = t.groupId ? groups.find((x) => x.id === t.groupId) ?? null : null
@@ -180,5 +188,10 @@ export function TabList({ tabs, strip }: { tabs: Tab[]; strip?: boolean }) {
       <GroupHead g={g} tabs={mine} strip={strip} />
       {!g.collapsed && <div className="gbody">{mine.map((x) => <TabItem key={x.id} t={x} group={g} drop={drop} setDrop={setDrop} strip={strip} />)}</div>}
     </div>
-  })}</>
+  })}{empty.map((g) => <div key={g.id} className={`grp empty ${strip ? 'chip' : 'line'} ${g.collapsed ? 'shut' : ''}`} style={{ ['--gc' as string]: hex(g.color) }}>
+    <GroupHead g={g} tabs={[]} strip={strip} />
+    {!strip && !g.collapsed && <div className="gbody"><button className="gempty" onClick={() => newInGroup(g, 'shell')} onContextMenu={(e) => openMenu(e, groupMenu(g))}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes(MIME_TAB)) { e.preventDefault(); e.stopPropagation() } }}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const ids = JSON.parse(e.dataTransfer.getData(MIME_TAB) || '[]'); if (ids.length) void op({ op: 'tab.move', ids, before: null, groupId: g.id }) }}><Icon n="plus" size={12} />No tabs. New tab, or drag tabs here</button></div>}
+  </div>)}</>
 }

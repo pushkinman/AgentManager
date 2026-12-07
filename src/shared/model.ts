@@ -50,7 +50,9 @@ export type Tab = z.infer<typeof Tab>
 
 export const Group = z.object({
   id: z.string(), spaceId: z.string(), name: z.string(), color: Color,
-  collapsed: z.boolean().default(false), pinned: z.boolean().default(false)
+  collapsed: z.boolean().default(false), pinned: z.boolean().default(false),
+  /** Stays when its last tab closes, until you delete it yourself. */
+  keep: z.boolean().default(false)
 })
 export type Group = z.infer<typeof Group>
 
@@ -79,13 +81,18 @@ export const TerminalMeta = z.object({
   sessionId: z.string().nullable().default(null),
   /** Conversations this terminal had before the current one, newest last. */
   past: z.array(z.object({ id: z.string(), at: z.number() })).default([]),
-  pinned: z.boolean().default(false)
+  pinned: z.boolean().default(false),
+  /** The name Claude's conversation was last known to have, and which conversation, so renames go both ways once. */
+  claudeName: z.string().nullable().default(null),
+  namedSession: z.string().nullable().default(null)
 })
 export type TerminalMeta = z.infer<typeof TerminalMeta>
 
 export const ClosedTab = z.object({
   id: z.string(), at: z.number(), spacePath: z.string(), spaceName: z.string().nullable().default(null), spaceColor: Color.default('gray'),
   groupName: z.string().nullable().default(null), groupColor: Color.nullable().default(null),
+  /** The name the tab had when it closed, automatic or yours. */
+  title: z.string().nullable().default(null),
   tab: Tab, terminals: z.record(z.string(), TerminalMeta)
 })
 export type ClosedTab = z.infer<typeof ClosedTab>

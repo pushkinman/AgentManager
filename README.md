@@ -86,6 +86,7 @@ Everything else is in the palette: **⇧⌘P**.
 - macOS notifications, in-app messages and sounds, each switchable per event; a count in the Dock and menu bar
 - No alert for the tab you are already looking at; mute a tab, set quiet hours, skip short turns, or be reminded
 - **Mark as unread** (right-click a tab) to come back to it later: it gets a dot and stays in the Inbox until you open it
+- **Home** (⇧⌘H): a place to wait while agents work. Every agent across your spaces in columns (needs you, working, finished, idle) with what it is doing and for how long, a box to start another agent without leaving, today's turns, agent time and plan limits, a timeline of what finished or needed you, and recently closed tabs. Nothing on Home counts as watched, so every agent that finishes tells you
 
 <table>
   <tr>
@@ -104,8 +105,11 @@ Everything else is in the palette: **⇧⌘P**.
 
 - **Right-click** a tab for its menu, **double-click** it for its edit card
 - **Rename:** right-click a tab and choose Rename, or press F2. The box starts with the current name. Enter saves, Esc cancels, empty brings back the automatic title
+- **Names shared with Claude:** renaming a Claude tab names its conversation too, so it shows in Claude's prompt box and `/resume` list. It is typed as `/rename` once Claude is free and you have nothing typed. A `/rename` inside Claude renames the tab
 - **Edit card (double-click a tab, or ⌘E):** name, color, emoji, labels, group, pin, alerts, and a note that saves as you type and has its own line under the tab
 - **Groups:** select tabs and press ⌘G, or drop one tab on another. They have a name, a color and a combined status, and collapse. A tab can keep its own color inside a group
+- **Empty groups:** closing a group's last tab asks whether to delete the group or keep it. A kept group stays, empty, without asking again, until you choose Delete group in its menu. Right-click any group for a new tab in it
+- **New tabs** open in the space's own folder, even after you `cd` elsewhere in another tab. Hover New tab to see which
 - **Pins:** keep tabs or whole groups in front
 - Tabs in the sidebar or along the top, arranged by space, by label or by urgency
 
@@ -165,7 +169,7 @@ AgentManager never answers a permission question for you. The queue, broadcast a
 
 - Quit the app and agents keep running. After a reboot, tabs return and Claude conversations resume
 - **⇧⌘T** reopens a closed tab with its name, group, labels and note
-- **Archive** (⇧⌘A): every closed tab, searchable, with its labels, note, folder and conversation or last output. Restore any of them, or delete them for good. They are deleted automatically after a year, or after the period you choose: a day, a week, a month, 3 or 6 months, or your own
+- **Archive** (⇧⌘A): every closed tab under the name it had, searchable, with its labels, note, folder and conversation or last output. Restore any of them, or delete them for good. They are deleted automatically after a year, or after the period you choose: a day, a week, a month, 3 or 6 months, or your own
 - Every change is written, read back and verified; automatic backups are kept for a year, with a second copy elsewhere
 - Claude Code deletes old conversations after 30 days by default. Copies are kept here and put back when you resume
 - Export everything to one file, and import it on another Mac
@@ -179,7 +183,7 @@ AgentManager never answers a permission question for you. The queue, broadcast a
 | Action | Keys |
 |---|---|
 | Command palette | ⇧⌘P |
-| Next agent that needs you · Inbox | ⌘J · ⌘I |
+| Home · Next agent that needs you · Inbox | ⇧⌘H · ⌘J · ⌘I |
 | New tab · running Claude | ⌘T or ⌘N · ⌥⌘T |
 | Start Claude with options · Resume | ⇧⌘N · ⇧⌘R |
 | Close pane · Reopen closed tab · Archive | ⌘W · ⇧⌘T · ⇧⌘A |

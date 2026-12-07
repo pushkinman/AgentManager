@@ -1,6 +1,6 @@
 import { leaves, spaceName } from '@shared/tabOps'
 import { runCommand } from '../stores/commands'
-import { activeLeaf, activeTab, nameOf, needsAttention, unreadTabs, newTab, op, set, statusOf, useUI, visibleTabs } from '../stores/store'
+import { activeLeaf, activeTab, goHome, nameOf, needsAttention, unreadTabs, newTab, op, set, statusOf, useUI, visibleTabs } from '../stores/store'
 import { hex } from '../themes/colors'
 import { InlineRename, openMenu, Ring, StatusIcon } from './bits'
 import { Icon, IconButton } from './icons'
@@ -20,12 +20,12 @@ function titleClick(e: React.MouseEvent, id: string) {
   if (e.detail === 0) open(); else wait = setTimeout(open, 240)
 }
 export function Toolbar() {
-  const s = useUI(), t = s.compose ? null : activeTab(s), sp = s.state.spaces.find((x) => x.id === s.spaceId), g = sp && s.git[sp.id]
+  const s = useUI(), t = s.compose || s.home ? null : activeTab(s), sp = s.state.spaces.find((x) => x.id === s.spaceId), g = sp && s.git[sp.id]
   const leaf = activeLeaf(t), rt = leaf ? s.runtime[leaf.terminalId] : null, group = t?.groupId ? s.state.groups.find((x) => x.id === t.groupId) : null
   const top = s.tabPos === 'top', wait = needsAttention(s).length + unreadTabs(s).length
   return (
     <div className={`toolbar ${s.sidebar ? '' : 'nosb'}`}>
-      {!s.sidebar && <><IconButton n="sidebar" label="Show sidebar" hint={keyFor('sidebar')} badge={wait} onClick={() => set({ sidebar: true })} /><IconButton n="plus" label="New tab" hint={keyFor('tab.new')} onClick={() => void newTab('shell')} /></>}
+      {!s.sidebar && <><IconButton n="sidebar" label="Show sidebar" hint={keyFor('sidebar')} badge={wait} onClick={() => set({ sidebar: true })} /><IconButton n="home" label="Home" hint={keyFor('home')} on={s.home} onClick={goHome} /><IconButton n="plus" label="New tab" hint={keyFor('tab.new')} onClick={() => void newTab('shell')} /></>}
       {top ? <div className="strip" role="tablist" aria-label="Tabs" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }}><TabList tabs={visibleTabs(s)} strip /><button className="ib sm" aria-label="New tab" onClick={() => void newTab('shell')} onContextMenu={(e) => openMenu(e, newMenu())}><Icon n="plus" size={14} /></button></div>
         : t ? <div className="crumbs">
           {s.editing === `title:${t.id}` ? <span className="title"><InlineRename value={nameOf(t, s)} label="Tab name" onSave={(v) => void op({ op: 'tab.rename', id: t.id, name: v })} /></span> : <button className="title" data-title aria-label={`Edit tab ${nameOf(t, s)}`} title="Double-click to rename" onClick={(e) => titleClick(e, t.id)}>
@@ -34,7 +34,7 @@ export function Toolbar() {
           {group && <span className="crumb"><i className="gdot" style={{ ['--gc' as string]: hex(group.color) }} /><span className="ell">{group.name}</span></span>}
           {t.labelIds.map((id) => { const l = s.state.labels.find((x) => x.id === id); return l && <LabelPill key={id} l={l} /> })}
           {sp && <span className="crumb place">{spaceName(sp)}{g?.branch && <><Icon n="branch" size={12} />{g.branch}</>}</span>}
-        </div> : <div className="crumbs"><b className="ptitle">{!sp ? '' : s.compose ? 'Start Claude' : spaceName(sp)}</b></div>}
+        </div> : <div className="crumbs"><b className="ptitle">{s.home ? 'Home' : !sp ? '' : s.compose ? 'Start Claude' : spaceName(sp)}</b></div>}
       <span className="spring" />
       {t && !top && rt?.app && <div className="meters">
         {rt.meter.model && <span className="m-model">{rt.meter.model}</span>}
@@ -46,7 +46,7 @@ export function Toolbar() {
         <IconButton n="splitRight" label="Split right" hint={keyFor('pane.right')} onClick={() => runCommand('pane.right')} />
         <IconButton n="splitDown" label="Split down" hint={keyFor('pane.down')} onClick={() => runCommand('pane.down')} />
       </>}
-      {sp && <IconButton n="diff" label="Changes" hint={keyFor('changes')} on={s.changes} badge={g?.dirty} className="quiet" onClick={() => set({ changes: !s.changes })} />}
+      {sp && !s.home && <IconButton n="diff" label="Changes" hint={keyFor('changes')} on={s.changes} badge={g?.dirty} className="quiet" onClick={() => set({ changes: !s.changes })} />}
       {t && <IconButton n="more" label="More for this tab" onClick={(e) => openMenu(e, tabMenu(t))} />}
     </div>
   )

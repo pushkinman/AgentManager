@@ -2,16 +2,17 @@ import { execFile } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer, connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { emptyState, State as StateSchema, type State, type Attention, type ClosedTab, type GitInfo, type PaneNode, type Runtime, type Space, type Tab, TerminalMeta, Tab as TabSchema, Space as SpaceSchema } from '../shared/model'
 import { planNotification, notificationText } from '../shared/notify'
 import { expandHome } from '../shared/paths'
 import { lineReader, PROTOCOL, type Api, type EventName, type Events, type Method, type NewTab, type Params, type Request } from '../shared/protocol'
 import { applyExit, applyHook, applyInterrupt, applyOsc, applySeen, clean, newRuntime, type Change, type HookPayload } from '../shared/status'
-import { addDefaultLabels, applyOp, leaves, mapPane, normalize, removePane, spaceName, tabName, uid } from '../shared/tabOps'
+import { addDefaultLabels, applyOp, bareTitle, leaves, mapPane, normalize, removePane, spaceName, tabName, uid } from '../shared/tabOps'
 import * as g from './git'
 import { installScripts, setUserHooks, writeSessionSettings } from './hooks'
-import { findConversation, listSessions, readConversation } from './resume'
+import { conversationTitle, customTitle, savedTitle, findConversation, listSessions, readConversation } from './resume'
+import { Activity } from './activity'
 import { ClosedTabs, DAY } from './closed'
 import { Archive, SESSION } from './archive'
 import { adapt, exportTo, merge, openExport } from './portable'
@@ -46,12 +47,25 @@ export class Daemon {
   private server = createServer((s) => this.accept(s))
   private now: () => number
   private closing = false
+  /** What finished, failed or needed you, newest first, for the Home page. */
+  activity: Activity
+  /** Each Claude terminal's transcript, as its hooks report it. */
+  private transcripts = new Map<string, string>()
+  /** The conversation name last read from each transcript; a change means it was renamed in Claude. */
+  private seenTitle = new Map<string, string | null>()
+  private titleTimers = new Map<string, NodeJS.Timeout>()
+  /** When a name was last typed into each Claude, which takes a moment to reach its transcript. */
+  private namedAt = new Map<string, number>()
+  private titleStamp = new Map<string, number>()
+  /** When text was last pasted into each terminal, so a rename never lands in the middle of a prompt. */
+  private pastedAt = new Map<string, number>()
 
   constructor(private o: DaemonOptions) {
     this.now = o.now ?? Date.now
     this.store = new Store(o.dataDir, { mirror: o.mirrorDir, version: o.version, onHealth: (h) => this.emit('health', h) })
     this.archive = new Archive(join(o.dataDir, 'conversations'))
     this.closedTabs = new ClosedTabs(o.dataDir)
+    this.activity = new Activity(o.dataDir)
     // Earlier versions kept closed tabs inside the main state; they move to the archive once.
     if (this.store.state.closed.length) { this.closedTabs.add(this.store.state.closed); this.closedTabs.save(); this.store.state.closed = []; this.store.save() }
     this.screens = join(o.dataDir, 'screens')
@@ -77,6 +91,7 @@ export class Daemon {
     chmodSync(p, 0o600)
     this.restore()
     this.purge()
+    setTimeout(() => this.nameClosed(), 2000).unref()
     this.timers.push(setInterval(() => this.purge(), 3_600_000), setInterval(() => this.pollGit(), 5000), setInterval(() => this.tick(), 5000), setInterval(() => this.saveScreens(), 60_000), setInterval(() => this.keepConversations(), 600_000))
     setTimeout(() => this.keepConversations(), 3000).unref()
   }
@@ -125,7 +140,12 @@ export class Daemon {
       term = new Term(meta, this.ctx(), {
         out: (id, d) => this.onOut(id, d),
         report: (id, r) => this.change(id, (rt) => applyOsc(rt, r, this.now())),
-        title: (id, t) => this.patch(id, { title: clean(t, 120) }),
+        title: (id, t) => {
+          const was = bareTitle(this.runtime.get(id)?.title ?? '')
+          this.patch(id, { title: clean(t, 120) })
+          // Claude's title animates while it works; only a new name in it is worth a look at the transcript.
+          if (this.store.state.terminals[id]?.kind === 'claude' && bareTitle(clean(t, 120)) !== was) this.readName(id)
+        },
         cwd: (id, p) => this.setCwd(id, p),
         exit: (id, code, sig) => { if (this.terms.get(id) === term) this.onExit(id, code, sig) }
       }, this.store.state.settings.scrollback, () => this.dark, old?.cols, old?.rows, old ? '' : this.earlier(meta))
@@ -182,6 +202,9 @@ export class Daemon {
     this.runtime.delete(id)
     this.reminded.delete(id)
     this.drafts.delete(id)
+    this.transcripts.delete(id); this.seenTitle.delete(id); this.namedAt.delete(id); this.titleStamp.delete(id); this.pastedAt.delete(id)
+    const tt = this.titleTimers.get(id); if (tt) clearTimeout(tt)
+    this.titleTimers.delete(id)
     delete this.store.state.terminals[id]
     for (const c of this.clients) c.subs.delete(id)
     this.emit('gone', { id })
@@ -212,7 +235,7 @@ export class Daemon {
     this.emit('runtime', c.runtime)
     if (c.runtime.status === 'blocked' && r.status !== 'blocked') this.unsettle(id)
     if (c.trigger) this.raise(id, c.trigger, c.turnMs)
-    if (c.runtime.status !== r.status) this.drain(id)
+    if (c.runtime.status !== r.status) { this.sendName(id); this.drain(id) }
     return c
   }
   private unsettle(id: string) {
@@ -229,6 +252,7 @@ export class Daemon {
       const a: Attention = { terminalId: id, trigger, at: this.now(), detail: clean(detail, 240), turnMs, ...(reminder ? { reminder } : {}) }
       const viewed = [...this.clients].some((c) => c.viewing === id)
       this.emit('attention', a)
+      if (!reminder) this.logActivity(a)
       if (viewed) this.seen(id)
       if (![...this.clients].some((c) => c.role === 'app')) this.osNotify(a)
     }, 350)
@@ -263,6 +287,8 @@ export class Daemon {
     } else if (ev === 'SessionStart' && p.source === 'clear') { this.setSession(meta, null); this.saved() }
     else if (ev === 'SessionEnd' && (p.reason === 'prompt_input_exit' || p.reason === 'logout')) { this.setSession(meta, null); meta.kind = 'shell'; this.saved() }
     if (typeof p.cwd === 'string' && !sub) this.setCwd(id, p.cwd)
+    if (!sub && typeof p.transcript_path === 'string' && p.transcript_path.endsWith('.jsonl')) { this.transcripts.set(id, p.transcript_path); if (ev === 'SessionStart' || ev === 'UserPromptSubmit' || ev === 'Stop') this.readName(id) }
+    if (!sub && ev === 'SessionStart') this.sendName(id)
     if (this.store.state.settings.archive && typeof p.transcript_path === 'string' && (ev === 'Stop' || ev === 'StopFailure' || ev === 'SessionEnd')) { const f = p.transcript_path, cwd = meta.cwd; setTimeout(() => { try { this.archive.save(f, cwd) } catch (e) { console.error('archive', e) } }, 400) }
     this.change(id, (r) => applyHook(r, p, this.now()))
   }
@@ -313,7 +339,7 @@ export class Daemon {
       const sp = st.spaces.find((s) => s.id === t.spaceId), g = st.groups.find((x) => x.id === t.groupId)
       const terminals: Record<string, TerminalMeta> = {}
       for (const l of leaves(t.root)) { const m = st.terminals[l.terminalId]; if (m) terminals[l.terminalId] = structuredClone(m) }
-      const c: ClosedTab = { id: uid(), at: this.now(), spacePath: sp?.path ?? Object.values(terminals)[0]?.cwd ?? homedir(), spaceName: sp?.name ?? null, spaceColor: sp?.color ?? 'gray', groupName: g?.name ?? null, groupColor: g?.color ?? null, tab: structuredClone({ ...t, queue: [], settled: false, unread: false }), terminals }
+      const c: ClosedTab = { id: uid(), at: this.now(), spacePath: sp?.path ?? Object.values(terminals)[0]?.cwd ?? homedir(), spaceName: sp?.name ?? null, spaceColor: sp?.color ?? 'gray', groupName: g?.name ?? null, groupColor: g?.color ?? null, title: this.nameOf(t), tab: structuredClone({ ...t, queue: [], settled: false, unread: false }), terminals }
       // The last lines on screen, so the archive can show what each terminal was doing.
       for (const id of Object.keys(terminals)) { const term = this.terms.get(id); if (term) try { this.closedTabs.writeText(c.id, id, term.text(400)) } catch (e) { console.error('archive text', e) } }
       this.closedTabs.add([c])
@@ -352,7 +378,7 @@ export class Daemon {
     let sp = st.spaces.find((s) => s.path === c.spacePath)
     if (!sp) { sp = SpaceSchema.parse({ id: uid(), path: c.spacePath, name: c.spaceName, color: c.spaceColor }); st.spaces.push(sp) }
     let g = c.groupName ? st.groups.find((x) => x.spaceId === sp.id && x.name === c.groupName) : undefined
-    if (c.groupName && !g) { g = { id: uid(), spaceId: sp.id, name: c.groupName, color: c.groupColor ?? 'gray', collapsed: false, pinned: false }; st.groups.push(g) }
+    if (c.groupName && !g) { g = { id: uid(), spaceId: sp.id, name: c.groupName, color: c.groupColor ?? 'gray', collapsed: false, pinned: false, keep: false }; st.groups.push(g) }
     const open = new Set(Object.values(st.terminals).map((t) => t.sessionId).filter(Boolean)), ids = new Map<string, string>(), metas: TerminalMeta[] = []
     const pane = (n: PaneNode): PaneNode => {
       if (n.type === 'split') return { ...n, a: pane(n.a), b: pane(n.b) }
@@ -394,9 +420,103 @@ export class Daemon {
     this.store.flush()
   }
 
+  /* ---------- names shared with Claude ---------- */
+  /** The Claude pane a tab's name belongs to: the first one in it. */
+  private leadClaude(tab: Tab): string | null {
+    return leaves(tab.root).map((l) => l.terminalId).find((id) => this.store.state.terminals[id]?.kind === 'claude') ?? null
+  }
+  /** The conversation open in a Claude terminal: Claude reports it as it starts, before any prompt. */
+  private sessionOf(id: string): string | null {
+    const f = this.transcripts.get(id), fromFile = f ? basename(f, '.jsonl') : null
+    return fromFile && SESSION.test(fromFile) ? fromFile : this.store.state.terminals[id]?.sessionId ?? null
+  }
+  /** The name to give Claude's conversation, if it does not have it yet. */
+  private wantedName(id: string): string | null {
+    const m = this.store.state.terminals[id], tab = this.tabOf(id), sid = this.sessionOf(id)
+    if (!m || m.kind !== 'claude' || !sid || !tab?.name || this.leadClaude(tab) !== id) return null
+    return m.claudeName === tab.name && m.namedSession === sid ? null : tab.name
+  }
+  /** Where Claude keeps a conversation's name, next to the conversation. */
+  private titleFile(id: string): { file: string; json: string } | null {
+    const m = this.store.state.terminals[id], sid = this.sessionOf(id)
+    if (!m || !sid) return null
+    const file = this.transcripts.get(id) ?? findConversation(sid, m.cwd, null)
+    return file && file.endsWith(`${sid}.jsonl`) ? { file, json: join(dirname(file), sid, 'custom-title.json') } : null
+  }
+  /** Claude saves a /rename at once; this notices it within a few seconds. */
+  private watchNames() {
+    for (const [id, m] of Object.entries(this.store.state.terminals)) {
+      if (m.kind !== 'claude' || !this.terms.get(id)?.alive) continue
+      const f = this.titleFile(id)
+      if (!f) continue
+      let stamp = 0
+      try { stamp = statSync(f.json).mtimeMs } catch { /* not named yet */ }
+      if (stamp && stamp !== this.titleStamp.get(id)) { this.titleStamp.set(id, stamp); this.readName(id) }
+    }
+  }
+  /** Types /rename into Claude, only while it waits for a prompt and you have nothing typed. */
+  private sendName(id: string) {
+    setTimeout(() => {
+      const name = this.wantedName(id), r = this.runtime.get(id), term = this.terms.get(id), m = this.store.state.terminals[id]
+      if (!name || !m || !r?.app || !term?.alive || (r.status !== 'idle' && r.status !== 'done') || this.drafts.has(id) || !term.bracketedPaste()) return
+      // A prompt was just pasted and its turn has not started yet; the turn's end tries again.
+      if (this.now() - (this.pastedAt.get(id) ?? 0) < 1500) return
+      m.claudeName = name; m.namedSession = this.sessionOf(id)
+      this.namedAt.set(id, this.now())
+      this.store.save()
+      this.paste(id, `/rename ${name}`, true)
+    }, 300)
+  }
+  /** Notices a name given inside Claude (/rename) and gives it to the tab. */
+  private readName(id: string) {
+    if (this.titleTimers.has(id)) return
+    this.titleTimers.set(id, setTimeout(() => {
+      this.titleTimers.delete(id)
+      const m = this.store.state.terminals[id], tab = this.tabOf(id), f = this.titleFile(id)
+      if (!m || m.kind !== 'claude' || !tab || !f || this.leadClaude(tab) !== id) return
+      const now = savedTitle(f.json) ?? customTitle(f.file)
+      // Right after a name is typed in, Claude may not have written it yet; wait for it rather than read the old one as new.
+      if (this.namedAt.has(id)) {
+        if (now !== m.claudeName && this.now() - this.namedAt.get(id)! < 8000) return void this.readName(id)
+        this.namedAt.delete(id)
+      }
+      const first = !this.seenTitle.has(id), before = this.seenTitle.get(id)
+      this.seenTitle.set(id, now)
+      if (!now || now === m.claudeName || (!first && now === before)) return
+      // A name only Claude has: taken when the tab has no name of its own, or has not been renamed since the last sync.
+      if (first && m.claudeName === null && tab.name && tab.name !== now) return
+      if (tab.name && m.claudeName !== null && tab.name !== m.claudeName) return
+      m.claudeName = now; m.namedSession = this.sessionOf(id)
+      tab.name = now
+      this.saved()
+    }, 600))
+  }
+  /** Closed tabs from before titles were kept get one from their conversation. */
+  private nameClosed() {
+    let n = 0
+    for (const c of this.closedTabs.items) {
+      if (c.title) continue
+      for (const m of leaves(c.tab.root).map((l) => c.terminals[l.terminalId])) {
+        const sid = m?.sessionId ?? m?.past[m.past.length - 1]?.id
+        const file = m && sid && SESSION.test(sid) ? findConversation(sid, m.cwd, this.archive.has(sid) ? this.archive.file(sid) : null) : null
+        const t = c.tab.name ?? (file ? conversationTitle(file) : null) ?? m?.name ?? null
+        if (t) { c.title = t; n++; break }
+      }
+    }
+    if (n) this.archived()
+  }
+  private logActivity(a: Attention) {
+    const tab = this.tabOf(a.terminalId)
+    if (!tab) return
+    const sp = this.store.state.spaces.find((x) => x.id === tab.spaceId)
+    const item = this.activity.add({ id: uid(), at: a.at, terminalId: a.terminalId, tabId: tab.id, trigger: a.trigger, name: this.nameOf(tab), space: sp ? spaceName(sp) : '', detail: a.detail, turnMs: a.turnMs })
+    this.emit('activity', item)
+  }
+
   /* ---------- prompt delivery ---------- */
   private paste(id: string, text: string, enter: boolean) {
     const t = this.term(id)
+    this.pastedAt.set(id, this.now())
     // eslint-disable-next-line no-control-regex
     const safe = text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
     t.write(t.bracketedPaste() ? `\x1b[200~${safe}\x1b[201~` : safe.replace(/\n/g, '\r'))
@@ -411,6 +531,9 @@ export class Daemon {
       if (!ready()) throw new Error('Claude is not running in that tab.')
     }
     if (enter && this.runtime.get(id)?.status === 'blocked') throw new Error('That agent is waiting for your decision; not sending.')
+    // Let a rename typed a moment ago be submitted first.
+    const gap = 400 - (this.now() - (this.pastedAt.get(id) ?? 0))
+    if (gap > 0) await new Promise((r) => setTimeout(r, gap))
     this.paste(id, text, enter)
   }
   private drain(id: string) {
@@ -432,7 +555,7 @@ export class Daemon {
     // eslint-disable-next-line no-control-regex
     if (/^(\x1b\[(<[\d;]+[Mm]|[IO]|M...))+$/s.test(d)) return
     if (d.endsWith('\r') && !d.endsWith('\x1b\r')) { this.drafts.delete(id); return }
-    if (d === '\x03' || d === '\x15') { this.drafts.delete(id); this.drain(id); return }
+    if (d === '\x03' || d === '\x15') { this.drafts.delete(id); this.sendName(id); this.drain(id); return }
     // eslint-disable-next-line no-control-regex
     if (!/^\x1b/.test(d) || d.startsWith('\x1b[200~')) this.drafts.add(id)
   }
@@ -456,6 +579,7 @@ export class Daemon {
       if (r.status === 'blocked' && this.now() - (this.reminded.get(id) ?? this.now()) >= mins * 60000) this.raise(id, 'blocked', null, true)
     }
     for (const c of this.clients) if (c.viewing) void this.refreshCwd(c.viewing)
+    try { this.watchNames() } catch (e) { console.error('names', e) }
   }
   private refreshCwd(id: string): Promise<string | null> {
     const t = this.terms.get(id)
@@ -552,6 +676,7 @@ export class Daemon {
       for (const id of live) { const t = this.terms.get(id); if (t) Object.assign(t.meta, draft.terminals[id]), (this.store.state.terminals[id] = t.meta) }
       this.saved()
       if (ops.some((o) => o.op === 'settings' && 'keepClosedDays' in o.patch)) this.purge()
+      for (const o of ops) if (o.op === 'tab.rename') { const t = draft.tabs.find((x) => x.id === o.id); const lead = t && this.leadClaude(t); if (lead) this.sendName(lead) }
       for (const o of ops) if (o.op === 'tab.queue') { const t = draft.tabs.find((x) => x.id === o.id); if (t) for (const l of leaves(t.root)) this.drain(l.terminalId) }
       return null
     },
@@ -662,6 +787,7 @@ export class Daemon {
       }
     },
     'closed.delete': ({ ids }) => { this.forget(ids); return null },
+    activity: ({ since }) => this.activity.items.filter((x) => !since || x.at >= since),
     seen: ({ ids }) => { for (const id of ids) this.seen(id); return null },
     'data.info': () => {
       const a = this.archive.list()
@@ -728,6 +854,8 @@ export class Daemon {
     try { this.saveScreens() } catch (e) { console.error(e) }
     try { this.store.flush() } catch (e) { console.error('save before stopping failed', e) }
     this.keepConversations()
+    try { this.activity.flush() } catch (e) { console.error(e) }
+    for (const t of this.titleTimers.values()) clearTimeout(t)
     await Promise.all([...this.terms.values()].map((t) => t.kill()))
     // A full disk or missing folder must not leave the service impossible to stop.
     try { this.store.close() } catch (e) { console.error('final save failed', e) }

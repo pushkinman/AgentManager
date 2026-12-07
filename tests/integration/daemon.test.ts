@@ -160,6 +160,30 @@ describe('agents', () => {
     await c.call('write', { id, data: 'echo back$((1+1))\r' })
     await until(async () => (await text(id)).includes('back2'))
   })
+  it('shares tab names with Claude both ways: a rename here is typed as /rename once Claude is free, and /rename there renames the tab', async () => {
+    const { tabId, terminalId: id } = await claude(await space())
+    const tab = () => d.store.state.tabs.find((t) => t.id === tabId)!
+    // Not while you have something typed; at once when the box is empty, even before the first prompt.
+    await c.call('write', { id, data: 'half' })
+    await c.call('op', { ops: [{ op: 'tab.rename', id: tabId, name: 'Billing fix' }] })
+    await new Promise((r) => setTimeout(r, 900))
+    expect(await text(id)).not.toContain('RENAMED<')
+    await c.call('write', { id, data: '\x15' })
+    await until(async () => (await text(id)).includes('RENAMED<Billing fix>'))
+    expect(d.store.state.terminals[id]).toMatchObject({ claudeName: 'Billing fix' })
+    // A rename is not a turn: no alert.
+    await new Promise((r) => setTimeout(r, 700))
+    expect(attn).toHaveLength(0)
+    await c.call('send', { id, text: 'hello' })
+    await until(() => attn.length === 1)
+    // Renamed inside Claude, which leaves the terminal title alone: the tab follows within a few seconds.
+    await c.call('write', { id, data: '/rename From Claude\r' })
+    await until(() => tab().name === 'From Claude', 12000)
+    await new Promise((r) => setTimeout(r, 900))
+    expect((await text(id)).match(/RENAMED</g)).toHaveLength(2)
+    expect(attn).toHaveLength(1)
+    expect((await c.call('activity', {})).map((x) => [x.trigger, x.name])).toEqual([['done', 'Billing fix']])
+  }, 30000)
   it('a prompt is data, not flags or shell', async () => {
     const { terminalId: id } = await claude(await space(), `--evil '$(touch ${home}/pwned)'`)
     await until(async () => (await text(id)).replace(/\n/g, '').includes('"--","--evil'))

@@ -15,7 +15,7 @@ const UNITS = [[1, 'days'], [7, 'weeks'], [30, 'months']] as const
 export const keepWords = (d: number) => KEEP.find(([n]) => n === d)?.[1] ?? (d % 30 === 0 ? `${d / 30} months` : d % 7 === 0 ? `${d / 7} weeks` : `${d} day${d === 1 ? '' : 's'}`)
 const tilde = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
 const base = (p: string) => p.split('/').filter(Boolean).pop() ?? p
-export const closedName = (c: ClosedTab) => c.tab.name ?? Object.values(c.terminals).find((t) => t.name)?.name ?? base(c.spacePath)
+export const closedName = (c: ClosedTab) => c.tab.name ?? c.title ?? Object.values(c.terminals).find((t) => t.name)?.name ?? base(c.spacePath)
 const when = (at: number) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(new Date(at).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })
 const day = (at: number) => new Date(at).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })
 const left = (ms: number) => { const d = Math.ceil(ms / DAY); return ms <= 0 ? 'soon' : d <= 1 ? `in ${Math.max(1, Math.ceil(ms / 3_600_000))}h` : `in ${d} days` }

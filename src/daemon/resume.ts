@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SessionInfo } from '../shared/protocol'
 import { clean } from '../shared/status'
@@ -75,4 +75,51 @@ export function findConversation(id: string, cwd: string, kept: string | null): 
   if (existsSync(first)) return first
   if (existsSync(root)) for (const d of readdirSync(root)) { const f = join(root, d, `${id}.jsonl`); if (existsSync(f)) return f }
   return kept && existsSync(kept) ? kept : null
+}
+
+/** Reads `bytes` from the end of a file, starting at a whole line. */
+function tail(file: string, bytes: number): string {
+  try {
+    const size = statSync(file).size, len = Math.min(size, bytes), fd = openSync(file, 'r'), buf = Buffer.alloc(len)
+    readSync(fd, buf, 0, len, size - len)
+    closeSync(fd)
+    const s = buf.toString('utf8')
+    return size > len ? s.slice(s.indexOf('\n') + 1) : s
+  } catch { return '' }
+}
+/** The name a conversation was given with /rename or --name, if any. Only the end of the file is read. */
+export function customTitle(file: string, bytes = 512 * 1024): string | null {
+  const body = tail(file, bytes)
+  let at = body.lastIndexOf('"custom-title"')
+  while (at >= 0) {
+    const start = body.lastIndexOf('\n', at) + 1, end = body.indexOf('\n', at)
+    try {
+      const j = JSON.parse(body.slice(start, end < 0 ? undefined : end))
+      if (j?.type === 'custom-title' && typeof j.customTitle === 'string') return clean(j.customTitle.replace(/\s+/g, ' '), 80) || null
+    } catch { /* a line still being written */ }
+    at = body.lastIndexOf('"custom-title"', start - 1)
+  }
+  return null
+}
+/** A name for a conversation: the one you gave it, else its first prompt. */
+export function conversationTitle(file: string): string | null {
+  const named = customTitle(file, 4 * 1024 * 1024)
+  if (named) return named
+  try {
+    const fd = openSync(file, 'r'), buf = Buffer.alloc(131072), len = readSync(fd, buf, 0, buf.length, 0)
+    closeSync(fd)
+    for (const line of buf.toString('utf8', 0, len).split('\n')) {
+      let j: any
+      try { j = JSON.parse(line) } catch { continue }
+      if (j.type !== 'user' || j.isMeta || j.isSidechain) continue
+      const t = text(j.message?.content)
+      if (t && !t.startsWith('<')) return clean(t, 80)
+    }
+  } catch { /* gone */ }
+  return null
+}
+
+/** The name Claude saved for a conversation in its own small file, if any. */
+export function savedTitle(file: string): string | null {
+  try { const j = JSON.parse(readFileSync(file, 'utf8')); return typeof j?.customTitle === 'string' ? clean(j.customTitle.replace(/\s+/g, ' '), 80) || null : null } catch { return null }
 }

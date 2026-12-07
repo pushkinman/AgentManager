@@ -34,8 +34,8 @@ export function normalize(s: State): void {
     const g = t.groupId ? groupById.get(t.groupId) : undefined
     if (!g || g.spaceId !== t.spaceId || t.pinned) t.groupId = null
   }
-  const used = new Set(s.tabs.map((t) => t.groupId))
-  s.groups = s.groups.filter((g) => used.has(g.id))
+  const used = new Set(s.tabs.map((t) => t.groupId)), spaces = new Set(s.spaces.map((p) => p.id))
+  s.groups = s.groups.filter((g) => used.has(g.id) || (g.keep && spaces.has(g.spaceId)))
   const out: Tab[] = []
   for (const sp of s.spaces) {
     const mine = s.tabs.filter((t) => t.spaceId === sp.id)
@@ -68,7 +68,7 @@ export type Op =
   | { op: 'tab.queue'; id: string; queue: string[] }
   | { op: 'group.create'; id?: string; tabIds: string[]; name?: string; color?: string }
   | { op: 'group.rename'; id: string; name: string }
-  | { op: 'group.update'; id: string; patch: Partial<Pick<Group, 'color' | 'collapsed' | 'pinned'>> }
+  | { op: 'group.update'; id: string; patch: Partial<Pick<Group, 'color' | 'collapsed' | 'pinned' | 'keep'>> }
   | { op: 'group.ungroup'; id: string }
   | { op: 'group.move'; id: string; before: string | null }
   | { op: 'group.space'; id: string; spaceId: string }
@@ -159,7 +159,7 @@ export function applyOp(s: State, o: Op): void {
       const n = s.groups.filter((g) => g.spaceId === first.spaceId).length
       const g: Group = {
         id: o.id ?? uid(), spaceId: first.spaceId, name: trimName(o.name ?? '') || `Group ${n + 1}`,
-        color: o.color ?? GROUP_COLORS[n % GROUP_COLORS.length]!, collapsed: false, pinned: false
+        color: o.color ?? GROUP_COLORS[n % GROUP_COLORS.length]!, collapsed: false, pinned: false, keep: false
       }
       s.groups.push(g)
       for (const t of members) { t.groupId = g.id; t.pinned = false; t.spaceId = g.spaceId }
@@ -167,7 +167,8 @@ export function applyOp(s: State, o: Op): void {
     }
     case 'group.rename': { const g = group(o.id); if (g) g.name = trimName(o.name) || g.name; break }
     case 'group.update': { const g = group(o.id); if (g) Object.assign(g, o.patch); break }
-    case 'group.ungroup': for (const t of s.tabs) if (t.groupId === o.id) t.groupId = null; break
+    // Ungrouping, or deleting an empty group you kept, removes the group itself.
+    case 'group.ungroup': for (const t of s.tabs) if (t.groupId === o.id) t.groupId = null; s.groups = s.groups.filter((g) => g.id !== o.id); break
     case 'group.move': {
       const moving = s.tabs.filter((t) => t.groupId === o.id)
       const rest = s.tabs.filter((t) => t.groupId !== o.id)

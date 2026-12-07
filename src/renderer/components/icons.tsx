@@ -41,6 +41,8 @@ const P: Record<string, ReactNode> = {
   trash: <path d="M3 4.4h10M6.4 4.4V2.8h3.2v1.6M4.4 4.4l.6 8.8h6l.6-8.8" />,
   unread: <circle cx="8" cy="8" r="3.4" fill="currentColor" />,
   read: <circle cx="8" cy="8" r="3.4" />,
+  home: <><path d="M2.6 7.4 8 2.8l5.4 4.6" /><path d="M3.8 6.6v5.8a1 1 0 0 0 1 1h2.1V10h2.2v3.4h2.1a1 1 0 0 0 1-1V6.6" /></>,
+  bolt: <path d="M8.8 1.8 3.6 9h4l-.8 5.2L12.4 7h-4z" />,
   archive: <><rect x="2" y="2.8" width="12" height="3.6" rx="1.1" /><path d="M3.2 6.4v5.4a1.4 1.4 0 0 0 1.4 1.4h6.8a1.4 1.4 0 0 0 1.4-1.4V6.4M6.4 9.2h3.2" /></>,
   restore: <path d="M3.4 6.4h6.2a3.2 3.2 0 0 1 0 6.4H6.2M5.8 4 3.4 6.4l2.4 2.4" />,
   info: <><circle cx="8" cy="8" r="5.8" /><path d="M8 7.2v4M8 4.8h.01" /></>

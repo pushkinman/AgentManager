@@ -15,6 +15,9 @@ export interface ClosedDetail {
   panes: { terminalId: string; name: string | null; kind: 'shell' | 'claude'; cwd: string; sessionId: string | null; output: string; messages: { role: 'user' | 'assistant'; text: string; at: number | null }[] }[]
 }
 
+/** Something an agent did: finished, failed, stopped or needed you. */
+export interface ActivityItem { id: string; at: number; terminalId: string; tabId: string; trigger: Attention['trigger']; name: string; space: string; detail: string; turnMs: number | null }
+
 export interface NewTab {
   spaceId?: string; path?: string; kind: 'shell' | 'claude'; cwd?: string
   launch?: ClaudeLaunch; name?: string; groupId?: string | null
@@ -55,6 +58,8 @@ export interface Api {
   'closed.read': (p: { id: string }) => ClosedDetail
   /** Deletes for good: the entry, its saved output and its conversation copies. */
   'closed.delete': (p: { ids: string[] }) => null
+  /** What agents did lately, newest first. */
+  activity: (p: { since?: number }) => ActivityItem[]
   /** Clears what you marked unread, and finished-but-unseen, for these terminals. */
   seen: (p: { ids: string[] }) => null
   'data.info': (p: object) => DataInfo
@@ -83,6 +88,7 @@ export interface Events {
   focus: { tabId: string }
   health: Health
   closed: { count: number }
+  activity: ActivityItem
 }
 export type EventName = keyof Events
 

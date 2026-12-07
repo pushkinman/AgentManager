@@ -9,7 +9,7 @@ function state(...ids: string[]): State {
   s.spaces = [{ id: 's1', name: null, path: '/x/repo', color: 'slate', parentSpaceId: null, worktreeBranch: null },
     { id: 's2', name: 'Two', path: '/y', color: 'slate', parentSpaceId: null, worktreeBranch: null }]
   s.tabs = ids.map((i) => tab(i))
-  for (const i of ids) s.terminals['t' + i] = { id: 't' + i, cwd: '/x/repo', kind: 'shell', launch: {}, name: null, sessionId: null, past: [], pinned: false }
+  for (const i of ids) s.terminals['t' + i] = { id: 't' + i, cwd: '/x/repo', kind: 'shell', launch: {}, name: null, sessionId: null, past: [], pinned: false, claudeName: null, namedSession: null }
   return s
 }
 const order = (s: State) => s.tabs.map((t) => t.id).join('')
@@ -98,4 +98,24 @@ it('rejects invalid settings', () => {
   const s = state('a')
   expect(() => applyOp(s, { op: 'settings', patch: { fontSize: 900 } })).toThrow()
   expect(s.settings.fontSize).toBe(13)
+})
+
+describe('groups you keep', () => {
+  it('stay when their last tab leaves, go when ungrouped or when their space closes; others vanish as before', () => {
+    const s = state('a', 'b')
+    applyOp(s, { op: 'group.create', id: 'g1', tabIds: ['a'] })
+    applyOp(s, { op: 'group.create', id: 'g2', tabIds: ['b'] })
+    applyOp(s, { op: 'group.update', id: 'g1', patch: { keep: true } })
+    applyOp(s, { op: 'tab.move', ids: ['a', 'b'], before: null, groupId: null })
+    expect(s.groups.map((g) => g.id)).toEqual(['g1'])
+    applyOp(s, { op: 'tab.move', ids: ['a'], before: null, groupId: 'g1' })
+    expect(s.tabs.find((t) => t.id === 'a')!.groupId).toBe('g1')
+    applyOp(s, { op: 'group.ungroup', id: 'g1' })
+    expect(s.groups).toEqual([])
+    applyOp(s, { op: 'group.create', id: 'g3', tabIds: ['a'] })
+    applyOp(s, { op: 'group.update', id: 'g3', patch: { keep: true } })
+    s.tabs = []; s.spaces = []
+    applyOp(s, { op: 'ui', patch: {} })
+    expect(s.groups).toEqual([])
+  })
 })

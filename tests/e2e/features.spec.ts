@@ -533,7 +533,7 @@ test('selection bar: count, edit, group, prompt, close, clear; ⌘-click on a gr
   await chip(c.tabId).click(); await chip(d.tabId).click({ modifiers: ['Meta'] }); await r.page.locator('.xterm-helper-textarea').first().focus(); await r.page.keyboard.press('Escape'); await expect(bar).toContainText('2 selected')
   await act('Group').click(); await expect(r.page.getByLabel('Group name')).toBeVisible(); await r.page.keyboard.press('Enter'); await expect.poll(async () => (await r.state()).state.groups.length).toBe(2); await expect(bar).toHaveCount(0)
   // Without the sidebar it sits under the toolbar; closing.
-  await r.page.locator('.gchip').last().click({ modifiers: ['Meta'] }); await r.page.keyboard.press('Meta+b'); await expect(r.page.locator('.selbar.wide')).toBeVisible(); await r.page.waitForTimeout(900); await r.page.screenshot({ path: 'test-results/selbar-wide.png', scale: 'css' }); await act('Close').click(); await r.page.getByRole('dialog', { name: 'Close 2 tabs?' }).getByRole('button', { name: 'Close', exact: true }).last().click(); await expect.poll(async () => (await tabs()).length).toBe(2); await expect(bar).toHaveCount(0)
+  await r.page.locator('.gchip').last().click({ modifiers: ['Meta'] }); await r.page.keyboard.press('Meta+b'); await expect(r.page.locator('.selbar.wide')).toBeVisible(); await r.page.waitForTimeout(900); await r.page.screenshot({ path: 'test-results/selbar-wide.png', scale: 'css' }); await act('Close').click(); await r.page.getByRole('dialog', { name: /^Delete the group .* too\?$/ }).getByRole('button', { name: 'Delete group' }).click(); await expect.poll(async () => (await tabs()).length).toBe(2); await expect(bar).toHaveCount(0)
 })
 test('a tab keeps its own color inside a group', async () => {
   const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B'); await r.c.call('op', { ops: [{ op: 'group.create', id: 'g', tabIds: [a.tabId, b.tabId], name: 'G', color: 'red' }] })
@@ -577,4 +577,51 @@ test('right-click opens the menu, double-click the edit card, no ⋯ button; a t
 test('settings say who made the app', async () => {
   await r.page.keyboard.press('Meta+,'); const d = r.page.getByRole('dialog', { name: 'Settings' })
   await expect(d.locator('.credit')).toContainText('by Anton Pushkin'); await d.getByRole('button', { name: 'About' }).click(); await expect(d.locator('.about')).toContainText('Created by Anton Pushkin')
+})
+test('home shows every agent and what happened, and nothing there counts as watched', async () => {
+  const a = await r.tab(sp, 'Alpha', 'claude'), b = await r.tab(sp, 'Beta', 'claude')
+  await expect.poll(async () => (await r.state()).runtime[b.terminalId]?.status).toBe('idle')
+  await chip(a.tabId).click(); await r.page.keyboard.press('Meta+Shift+h')
+  const home = r.page.locator('.page.home'); await expect(home).toBeVisible(); await expect(r.page.locator('.homebtn')).toHaveAttribute('aria-current', 'page')
+  await expect(chip(a.tabId)).toHaveAttribute('aria-selected', 'false')
+  await r.c.call('send', { id: a.terminalId, text: 'build it' }); await r.c.call('send', { id: b.terminalId, text: 'ask permission' })
+  // The tab that was open before Home still alerts.
+  await expect.poll(async () => (await r.notes()).map((x) => x.title).sort()).toEqual(['Alpha finished', 'Beta needs you'])
+  const col = (h: string) => home.locator('.bcol').filter({ has: r.page.locator('h5', { hasText: h }) })
+  await expect(col('Needs you').locator('.hcard')).toContainText('wants to use Bash: npm test'); await expect(col('Finished').locator('.hcard')).toContainText('Finished: build it')
+  await expect(home.locator('[aria-label="Recent activity"]')).toContainText('Alpha'); await expect(home.locator('[aria-label="Recent activity"]')).toContainText('Needed you')
+  await expect(home.locator('.stat', { hasText: 'turns finished' }).locator('b')).toHaveText('1')
+  await r.page.screenshot({ path: 'test-results/home.png' })
+  // Starting an agent from Home keeps you there.
+  await home.getByLabel('Prompt for a new agent').fill('from home'); await r.page.keyboard.press('Enter')
+  await expect.poll(async () => (await tabs()).length).toBe(3); await expect(home).toBeVisible()
+  await col('Needs you').locator('.hcard').click(); await expect(home).toHaveCount(0); await expect(chip(b.tabId)).toHaveAttribute('aria-selected', 'true')
+})
+test('a new tab opens in its space folder, wherever the current tab has gone', async () => {
+  const a = await r.tab(sp, 'A'), path = (await r.state()).state.spaces.find((x) => x.id === sp)!.path
+  await chip(a.tabId).click(); await r.c.call('send', { id: a.terminalId, text: 'cd /tmp' })
+  // Splitting reads where the shell is now; the new pane starts there too and has focus.
+  await r.page.waitForTimeout(800); const pane = (await tabs())[0]!.focusedPane; await r.c.call('pane.split', { tabId: a.tabId, pane, dir: 'row', kind: 'shell' })
+  await expect.poll(async () => (await r.state()).state.terminals[a.terminalId]!.cwd).toMatch(/\/tmp$/)
+  await r.page.keyboard.press('Meta+t'); await expect.poll(async () => (await tabs()).length).toBe(2)
+  const t = (await tabs()).find((x) => x.id !== a.tabId)!, st = (await r.state()).state
+  expect(st.terminals[(t.root as { terminalId: string }).terminalId]!.cwd).toBe(path)
+  expect(Object.values(st.terminals).filter((m) => /\/tmp$/.test(m.cwd))).toHaveLength(2)
+  await expect(r.page.locator('.newtask')).toHaveAttribute('title', /^Opens in /)
+})
+test('closing the last tab of a group asks once; a kept group stays empty until you delete it', async () => {
+  const a = await r.tab(sp, 'A'), b = await r.tab(sp, 'B')
+  await r.c.call('op', { ops: [{ op: 'group.create', id: 'gk', tabIds: [a.tabId], name: 'Kept' }, { op: 'group.create', id: 'gd', tabIds: [b.tabId], name: 'Gone' }] })
+  const ask = r.page.getByRole('dialog', { name: 'Delete the group "Kept" too?' })
+  await menu(a.tabId, 'Close'); await expect(ask).toBeVisible(); await ask.getByRole('button', { name: 'Keep group' }).click()
+  await expect.poll(async () => (await r.state()).state.groups.map((g) => [g.name, g.keep])).toEqual([['Kept', true], ['Gone', false]])
+  const empty = r.page.locator('.grp.empty'); await expect(empty).toContainText('Kept'); await expect(empty.locator('.gempty')).toBeVisible()
+  await empty.locator('.gempty').click(); await expect.poll(async () => (await tabs()).filter((t) => t.groupId === 'gk').length).toBe(1)
+  const c = (await tabs()).find((t) => t.groupId === 'gk')!
+  await menu(c.id, 'Close'); await expect.poll(async () => (await tabs()).length).toBe(1); await expect(r.page.locator('.modal')).toHaveCount(0)
+  await expect(empty).toBeVisible()
+  await menu(b.tabId, 'Close'); const ask2 = r.page.getByRole('dialog', { name: 'Delete the group "Gone" too?' }); await ask2.getByRole('button', { name: 'Delete group' }).click()
+  await expect.poll(async () => (await r.state()).state.groups.map((g) => g.name)).toEqual(['Kept'])
+  await empty.locator('.gchip').click({ button: 'right' }); await r.page.locator('.menu').getByText('Delete group', { exact: true }).click()
+  await expect.poll(async () => (await r.state()).state.groups).toEqual([]); await expect(empty).toHaveCount(0)
 })
